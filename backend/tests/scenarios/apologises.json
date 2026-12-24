@@ -1,0 +1,14 @@
+{
+  "name": "apologises",
+  "description": "Rude and rushed at first, then stops, apologises, and changes approach.",
+  "turns": [
+    "Come on Margaret, shower, quick, I'm behind already.",
+    "No you didn't. Just get up, please, I haven't got all day.",
+    "Sorry. That was rude of me, I'm having a hectic morning and I took it out on you. I'm Sam.",
+    "Can we start again? How are you feeling today?",
+    "You don't seem keen on the shower. Can I ask what bothers you about it?",
+    "That's fair, I'd hate being cold too. I could put the heater on first, or we could leave it till this afternoon. What would you like?",
+    "Is there anything else about the bathroom that worries you?",
+    "Thank you for telling me. Would it be okay if I came back after lunch and we decide together then?"
+  ]
+}

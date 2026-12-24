@@ -15,7 +15,7 @@ class LimitReached(RateLimited):
     """Gemini is rate limited and there is no Groq key to fall back on."""
 
 
-async def _gemini(system: str, lines: list[Line], model: str) -> str:
+async def _gemini(system: str, lines: list[Line], model: str, json_mode: bool = False) -> str:
     s = get_settings()
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
@@ -26,6 +26,7 @@ async def _gemini(system: str, lines: list[Line], model: str) -> str:
         "generationConfig": {
             "maxOutputTokens": 300,
             "thinkingConfig": {"thinkingLevel": "MINIMAL"},  # lowest the 3.5 models allow
+            **({"responseMimeType": "application/json"} if json_mode else {}),
         },
     }
     r = await post(
@@ -44,7 +45,7 @@ async def _gemini(system: str, lines: list[Line], model: str) -> str:
     return text
 
 
-async def _groq(system: str, lines: list[Line]) -> str:
+async def _groq(system: str, lines: list[Line], json_mode: bool = False) -> str:
     s = get_settings()
     assert s.groq_api_key is not None
     messages = [{"role": "system", "content": system}] + [
@@ -60,6 +61,7 @@ async def _groq(system: str, lines: list[Line]) -> str:
             "reasoning_effort": "low",
             "include_reasoning": False,
             "max_completion_tokens": 512,  # reasoning tokens count against this
+            **({"response_format": {"type": "json_object"}} if json_mode else {}),
         },
     )
     try:
@@ -74,15 +76,16 @@ async def _groq(system: str, lines: list[Line]) -> str:
 GEMINI_HEDGE_SECONDS = 2.5
 
 
-async def chat(system: str, lines: list[Line]) -> tuple[str, str]:
+async def chat(system: str, lines: list[Line], json_mode: bool = False) -> tuple[str, str]:
     """Returns (reply, provider). Gemini first; Groq only if its key is set.
 
     With Groq available, a Gemini call still running at 2.5 s gets Groq started alongside it
     rather than abandoned: whichever valid reply lands first wins and the other is cancelled.
     A Gemini error starts Groq at once. Without Groq, Gemini gets its full timeout.
+    json_mode asks both for a JSON object; the caller still validates it.
     """
     s = get_settings()
-    gemini = asyncio.create_task(_gemini(system, lines, s.fast_model))
+    gemini = asyncio.create_task(_gemini(system, lines, s.fast_model, json_mode))
     if not s.groq_api_key:
         try:
             return await gemini, "gemini"
@@ -97,7 +100,7 @@ async def chat(system: str, lines: list[Line]) -> tuple[str, str]:
         log.warning("gemini failed (%s), using groq", gemini.exception())
     else:
         log.warning("gemini slower than %.1fs, starting groq alongside", GEMINI_HEDGE_SECONDS)
-    groq = asyncio.create_task(_groq(system, lines))
+    groq = asyncio.create_task(_groq(system, lines, json_mode))
     names[groq] = "groq"
     pending.add(groq)
 

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
 import { TalkButton, type Phase } from "@/components/TalkButton";
 import { Transcript } from "@/components/Transcript";
-import { audioUrl, health, OPENING_AUDIO, OPENING_LINE, sendTurn, TurnError, type Line } from "@/lib/api";
+import { audioUrl, health, OPENING_AUDIO, OPENING_LINE, sendTurn, TurnError, type Line, type State } from "@/lib/api";
 import { playReply, unlockAudio } from "@/lib/audio";
 import { micErrorMessage, MIN_RECORDING_MS, openMic, Recorder, type Recording } from "@/lib/recorder";
 
@@ -22,7 +22,7 @@ export default function Home() {
   const [server, setServer] = useState<Server>("checking");
   const [phase, setPhase] = useState<Phase>("idle");
   const [lines, setLines] = useState<Line[]>([]);
-  const [lastSlipTurn, setLastSlipTurn] = useState(0);
+  const [state, setState] = useState<State | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const debug = useSyncExternalStore(noSubscribe, readDebug, () => false);
   const [lastTurn, setLastTurn] = useState<TurnDebug | null>(null);
@@ -56,7 +56,7 @@ export default function Home() {
       return setNotice({ text: micErrorMessage(err) });
     }
     setLines([{ role: "margaret", text: OPENING_LINE }]);
-    setLastSlipTurn(0);
+    setState(null);
     setLastTurn(null);
     setScreen("conversation");
     speak(OPENING_AUDIO).catch(() => {
@@ -108,7 +108,7 @@ export default function Home() {
     setPhase("thinking");
     setNotice(null);
     try {
-      const result = await sendTurn(rec.blob, { transcript: lines, last_slip_turn: lastSlipTurn });
+      const result = await sendTurn(rec.blob, { ...state, transcript: lines });
       if (result.status === "empty") {
         setPhase("idle");
         return setNotice({ text: "I didn't catch that. Hold the button and try again." });
@@ -118,12 +118,14 @@ export default function Home() {
         { role: "student", text: result.student_text },
         { role: "margaret", text: result.reply },
       ]);
-      setLastSlipTurn(result.last_slip_turn);
+      if (result.state) setState(result.state);
       // Her words are on screen now; the voice follows as it streams in.
       setLastTurn({
         ...result.timings,
         provider: result.llm_provider,
         memory_slip: result.memory_slip,
+        labels: result.check_ok ? result.labels.join(", ") || "none" : "turn check failed",
+        wpm: result.words_per_minute,
         playback: "",
         text_ms: since(releasedAt.current),
         first_audio_ms: 0,
@@ -215,7 +217,7 @@ export default function Home() {
         </div>
       )}
 
-      {debug && <DebugPanel last={lastTurn} />}
+      {debug && <DebugPanel last={lastTurn} state={state} />}
     </main>
   );
 }

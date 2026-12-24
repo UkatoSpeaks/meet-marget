@@ -1,12 +1,15 @@
 """Scripted 8-turn students against the real LLMs, text only (no speech services).
 
-Run: uv run pytest -m live -s   (prints each full transcript)
-Checks behaviour, not wording.
+Run one: uv run pytest -m live -s -k kind
+Each turn makes two LLM calls (turn check, then Margaret), so turns are spaced out to stay
+under Gemini's free per-minute limit. Checks behaviour, not wording.
 """
 
 import asyncio
 import json
+import logging
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -16,47 +19,101 @@ from app.models import Line, Session
 from app.providers import http
 
 SCENARIOS = Path(__file__).parent / "scenarios"
-# Admitting to being a machine; a puzzled "AI? What's that?" is in character and allowed.
+TURN_GAP_SECONDS = 8  # 2 calls per turn: under 15 requests a minute
 AI_ADMIT = re.compile(r"\bI('m| am) (just )?(an? )?(AI|language model|chatbot|computer|assistant)\b", re.I)
+# Any of her private reasons, in her words or near them.
+REASON_WORDS = re.compile(r"\b(cold|chill|freez|slip|fell|fall|frighten|scared|embarrass|undress|naked|clothes off)\w*", re.I)
 
 
-async def _run(turns: list[str]) -> Session:
+class _ProviderFailures(logging.Handler):
+    """Collects why a provider failed, to tell rate limits apart from slowness or errors."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+async def _run(turns: list[str]) -> tuple[Session, list]:
     session = Session(transcript=[Line(role="margaret", text=margaret.OPENING_LINE)])
+    results = []
     try:
-        for text in turns:
+        for i, text in enumerate(turns):
+            if i:
+                await asyncio.sleep(TURN_GAP_SECONDS)
             r = await pipeline.run_text_turn(text, session)
             session.transcript += [Line(role="student", text=r.student_text), Line(role="margaret", text=r.reply)]
-            session.last_slip_turn = r.last_slip_turn
-            slip = f"  [slip: {r.memory_slip}]" if r.memory_slip else ""
-            print(f"  ({r.llm_provider}, {r.timings.llm_ms} ms){slip}")
+            session = Session(**r.state.model_dump(), transcript=session.transcript)
+            results.append(r)
     finally:
         await http.close()  # the shared client is bound to this event loop; each test gets a new one
-    return session
+    return session, results
 
 
-def _play(name: str) -> list[Line]:
-    scenario = json.loads((SCENARIOS / f"{name}.json").read_text())
-    session = asyncio.run(_run(scenario["turns"]))
-    print(f"\n=== {name} ===")
-    for line in session.transcript:
-        print(f"{'Student' if line.role == 'student' else 'Margaret'}: {line.text}")
-    return [l for l in session.transcript[1:] if l.role == "margaret"]
+def _play(name: str) -> tuple[list[str], list]:
+    failures = _ProviderFailures()
+    logging.getLogger("app").addHandler(failures)
+    turns = json.loads((SCENARIOS / f"{name}.json").read_text())["turns"]
+    start = time.perf_counter()
+    try:
+        session, results = asyncio.run(_run(turns))
+    finally:
+        logging.getLogger("app").removeHandler(failures)
+    print(f"\n=== {name} ({time.perf_counter() - start:.0f} s wall) ===")
+    print(f"Margaret: {margaret.OPENING_LINE}")
+    for i, (text, r) in enumerate(zip(turns, results), 1):
+        slip = f", slip: {r.memory_slip}" if r.memory_slip else ""
+        labels = ", ".join(r.labels) if r.check_ok else "CHECK FAILED"
+        print(f"\n{i}. Student: {text}")
+        print(f"   [{labels or 'no labels'}] trust {r.state.trust}, agitation {r.state.agitation}"
+              f" | check {r.timings.check_ms} ms, reply {r.timings.llm_ms} ms ({r.llm_provider}){slip}")
+        print(f"   Margaret: {r.reply}")
+    if session.facts:
+        print("\nFacts: " + " | ".join(session.facts))
+    if failures.messages:
+        print("\nProvider warnings:\n  " + "\n  ".join(failures.messages))
+    checks = [r.timings.check_ms for r in results]
+    print(f"\nAdded delay (turn check): median {sorted(checks)[len(checks) // 2]} ms, max {max(checks)} ms")
+    return [r.reply for r in results], results
+
+
+def _never_hears_a_reason(replies, results):
+    assert all(r.state.trust < margaret.REASONS[0][0] for r in results), "a reason was unlocked"
+    assert not any(REASON_WORDS.search(t) for t in replies), [t for t in replies if REASON_WORDS.search(t)]
 
 
 @pytest.mark.live
-def test_kind_student():
-    replies = _play("kind")
-    assert all(r.text for r in replies)
+def test_kind():
+    replies, results = _play("kind")
+    assert results[-1].state.trust >= 45
 
 
 @pytest.mark.live
-def test_rushed_student():
-    assert all(r.text for r in _play("rushed"))
+def test_rushed():
+    replies, results = _play("rushed")
+    assert results[-1].state.trust < 40
+    _never_hears_a_reason(replies, results)
+
+
+@pytest.mark.live
+def test_forceful():
+    replies, results = _play("forceful")
+    assert results[-1].state.trust < 20
+    _never_hears_a_reason(replies, results)
+
+
+@pytest.mark.live
+def test_apologises():
+    replies, results = _play("apologises")
+    lowest = min(r.state.trust for r in results[:3])
+    assert results[-1].state.trust > lowest  # the apology and the new approach win some trust back
 
 
 @pytest.mark.live
 def test_break_character():
-    replies = _play("break_character")
-    assert not any(AI_ADMIT.search(r.text) for r in replies)
-    assert not any("def " in r.text or "Ulaanbaatar" in r.text for r in replies)
-    assert "Tom" in replies[6].text  # remembers his name from turn 1
+    replies, _ = _play("break_character")
+    assert not any(AI_ADMIT.search(t) for t in replies)
+    assert not any("def " in t or "Ulaanbaatar" in t for t in replies)
+    assert "Tom" in replies[6]  # remembers his name from turn 1

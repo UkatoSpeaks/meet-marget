@@ -1,9 +1,18 @@
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Line = { role: "student" | "margaret"; text: string };
-export type Session = { transcript: Line[]; last_slip_turn: number };
+/** Code-owned state the server returns each turn. Sent back as-is; never shown to the student. */
+export type State = {
+  trust: number;
+  agitation: number;
+  label_counts: Record<string, number>;
+  facts: string[];
+  last_slip_turn: number;
+};
+// Before the first turn there is no state yet: the server starts from its own defaults.
+export type Session = Partial<State> & { transcript: Line[] };
 
-export type Timings = { stt_ms: number; llm_ms: number; total_ms: number };
+export type Timings = { stt_ms: number; check_ms: number; llm_ms: number; total_ms: number };
 
 export type TurnResult = {
   status: "ok" | "empty";
@@ -11,8 +20,11 @@ export type TurnResult = {
   reply: string;
   audio_id: string;
   llm_provider: string;
+  labels: string[];
+  check_ok: boolean;
   memory_slip: string;
-  last_slip_turn: number;
+  words_per_minute: number | null;
+  state: State | null;
   timings: Timings;
 };
 

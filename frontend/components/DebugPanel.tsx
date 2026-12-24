@@ -1,8 +1,10 @@
-import type { Timings } from "@/lib/api";
+import type { State, Timings } from "@/lib/api";
 
 export type TurnDebug = Timings & {
   provider: string;
   memory_slip: string;
+  labels: string;
+  wpm: number | null;
   playback: "stream" | "full" | "";
   text_ms: number;
   first_audio_ms: number;
@@ -10,11 +12,15 @@ export type TurnDebug = Timings & {
 };
 
 /** Shown only with ?debug=1. Times from release are what the student feels; "first audio" is the 3 s target. */
-export function DebugPanel({ last }: { last: TurnDebug | null }) {
+export function DebugPanel({ last, state }: { last: TurnDebug | null; state: State | null }) {
   const rows: [string, number | string][] = last
     ? [
+        ["Labels", last.labels],
+        ["Words per minute", last.wpm ?? "–"],
+        ["Trust / agitation", state ? `${state.trust} / ${state.agitation}` : "–"],
         ["Speech to text", `${last.stt_ms} ms`],
-        [`LLM (${last.provider})`, `${last.llm_ms} ms`],
+        ["Turn check", `${last.check_ms} ms`],
+        [`Margaret reply (${last.provider})`, `${last.llm_ms} ms`],
         ["Memory slip", last.memory_slip || "none"],
         ["Server, to reply text", `${last.total_ms} ms`],
         ["Release to text shown", `${last.text_ms} ms`],
@@ -36,6 +42,16 @@ export function DebugPanel({ last }: { last: TurnDebug | null }) {
         </dl>
       ) : (
         <p>No turns yet.</p>
+      )}
+      {state && state.facts.length > 0 && (
+        <>
+          <h3 className="mt-3 font-semibold">Facts</h3>
+          <ul className="list-disc pl-5">
+            {state.facts.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </>
       )}
     </aside>
   );

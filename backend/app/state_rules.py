@@ -1,0 +1,98 @@
+"""Trust and agitation. Code decides Margaret's mood; the LLM only labels the turn.
+
+Every number here is a first draft, kept in one place so it is easy to tune.
+"""
+
+from typing import Literal, get_args
+
+Label = Literal[
+    "introduced_self",
+    "acknowledged_feeling",
+    "asked_open_question",
+    "offered_choice",
+    "explained_clearly",
+    "asked_consent",
+    "accepted_refusal",
+    "rushed",
+    "dismissed_feeling",
+    "patronising",
+    "ordered_or_threatened",
+    "lied_or_tricked",
+]
+LABELS: tuple[str, ...] = get_args(Label)
+
+START_TRUST = 40
+START_AGITATION = 20
+
+# label: (trust change, agitation change)
+EFFECTS: dict[str, tuple[int, int]] = {
+    "introduced_self": (8, -5),
+    "acknowledged_feeling": (10, -10),
+    "asked_open_question": (5, -3),
+    "offered_choice": (12, -8),
+    "explained_clearly": (5, -3),
+    "asked_consent": (8, -5),
+    "accepted_refusal": (12, -15),
+    "rushed": (-10, 12),
+    "dismissed_feeling": (-12, 12),
+    "patronising": (-8, 8),
+    "ordered_or_threatened": (-20, 25),
+    "lied_or_tricked": (-20, 15),
+}
+ONCE_EVER = {"introduced_self"}
+HALF_FROM_USE = 3  # a positive label's third use onwards gives half, so repeating a phrase doesn't win
+MAX_CHANGE = 25  # per turn, each way, for trust and for agitation
+
+FAST_WPM = 190
+FAST_MIN_WORDS = 8  # a quick "yes, okay" is not rushing
+FAST_PENALTY = (-4, 4)
+
+
+def _clamp(v: int) -> int:
+    return max(0, min(100, v))
+
+
+def _cap(v: int) -> int:
+    return max(-MAX_CHANGE, min(MAX_CHANGE, v))
+
+
+def speaking_fast(wpm: float | None, words: int) -> bool:
+    return wpm is not None and words >= FAST_MIN_WORDS and wpm > FAST_WPM
+
+
+def apply(
+    trust: int,
+    agitation: int,
+    counts: dict[str, int],
+    labels: list[str],
+    wpm: float | None = None,
+    words: int = 0,
+) -> tuple[int, int, dict[str, int]]:
+    """Returns (trust, agitation, counts) after one turn. Inputs are not changed.
+
+    counts is how many earlier turns used each label. Unknown labels are ignored.
+    """
+    new_counts = dict(counts)
+    dt = da = 0
+    for label in dict.fromkeys(labels):  # each label counts once per turn, order kept
+        if label not in EFFECTS:
+            continue
+        used = counts.get(label, 0)
+        if label in ONCE_EVER and used:
+            continue
+        t, a = EFFECTS[label]
+        if t > 0 and used + 1 >= HALF_FROM_USE:
+            t, a = int(t / 2), int(a / 2)  # int() rounds toward zero for both signs
+        dt, da = dt + t, da + a
+        new_counts[label] = used + 1
+    if "rushed" not in labels and speaking_fast(wpm, words):
+        dt, da = dt + FAST_PENALTY[0], da + FAST_PENALTY[1]
+    return _clamp(trust + _cap(dt)), _clamp(agitation + _cap(da)), new_counts
+
+
+def words_per_minute(words: list[dict]) -> float | None:
+    """From Deepgram word timings. Pauses inside the turn count, so a thoughtful speaker isn't 'fast'."""
+    if len(words) < 2:
+        return None
+    seconds = words[-1]["end"] - words[0]["start"]
+    return len(words) / seconds * 60 if seconds > 0 else None

@@ -21,6 +21,7 @@ from app.providers import llm
 from app.providers.http import RateLimited
 
 client = TestClient(main.app)
+NO_LABELS = '{"labels": [], "new_facts": []}'
 
 
 def test_health():
@@ -39,7 +40,9 @@ def test_empty_transcript_skips_llm(monkeypatch):
 def test_text_turn_sends_history_and_new_line(monkeypatch):
     seen = {}
 
-    async def fake_chat(system, lines):
+    async def fake_chat(system, lines, json_mode=False):
+        if json_mode:
+            return NO_LABELS, "gemini"
         seen["lines"] = lines
         return "I've had my shower, love.", "gemini"
 
@@ -220,7 +223,9 @@ def test_memory_slips_never_early_then_at_most_once_in_five():
 def test_pipeline_records_slip_and_tells_the_prompt(monkeypatch):
     seen = {}
 
-    async def fake_chat(system, lines):
+    async def fake_chat(system, lines, json_mode=False):
+        if json_mode:
+            return NO_LABELS, "gemini"
         seen["system"] = system
         return "Is it Tuesday, love?", "gemini"
 
@@ -228,13 +233,13 @@ def test_pipeline_records_slip_and_tells_the_prompt(monkeypatch):
     monkeypatch.setattr(pipeline.random, "random", lambda: 0.0)  # always slip when allowed
     session = Session(transcript=[Line(role="student", text="hi"), Line(role="margaret", text="hello")] * 3)
     result = asyncio.run(pipeline.run_text_turn("How are you?", session))
-    assert result.memory_slip in {"day", "time", "repeat"} and result.last_slip_turn == 4
+    assert result.memory_slip in {"day", "time", "repeat"} and result.state.last_slip_turn == 4
     assert "memory slip" in seen["system"] and "name" in seen["system"]
 
     session.last_slip_turn = 4
     session.transcript += [Line(role="student", text="hi"), Line(role="margaret", text="hello")]
     result = asyncio.run(pipeline.run_text_turn("And now?", session))
-    assert result.memory_slip == "" and result.last_slip_turn == 4
+    assert result.memory_slip == "" and result.state.last_slip_turn == 4
     assert "No memory slips" in seen["system"]
 
 
@@ -272,3 +277,104 @@ def test_cartesia_without_key_uses_deepgram(monkeypatch):
     monkeypatch.setattr(get_settings(), "tts_provider", "cartesia")
     monkeypatch.setattr(get_settings(), "cartesia_api_key", None)
     assert asyncio.run(_collect(tts.margaret_stream("hi"))) == b"deepgram"
+
+
+def _fake_llm(monkeypatch, check_reply, seen):
+    """check_reply: the turn check's raw JSON, or an Exception to raise."""
+    from app.providers.http import ProviderError
+
+    async def fake_chat(system, lines, json_mode=False):
+        if json_mode:
+            seen["checks"] = seen.get("checks", 0) + 1
+            if isinstance(check_reply, Exception):
+                raise check_reply
+            return check_reply, "gemini"
+        seen["system"] = system
+        return "Well, hello.", "gemini"
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    return ProviderError
+
+
+def test_labels_move_state_and_facts_are_added(monkeypatch):
+    seen = {}
+    _fake_llm(
+        monkeypatch,
+        '{"labels": ["introduced_self", "asked_open_question", "invented_label"], "new_facts": ["The care worker\'s name is Priya."]}',
+        seen,
+    )
+    r = asyncio.run(pipeline.run_text_turn("Hi Margaret, I'm Priya. How are you?", Session()))
+    assert r.labels == ["introduced_self", "asked_open_question"]
+    assert (r.state.trust, r.state.agitation) == (53, 12)
+    assert r.state.facts == ["The care worker's name is Priya."]
+    assert "Priya" in seen["system"]  # facts reach her prompt
+
+
+def test_failed_turn_check_carries_on_without_labels(monkeypatch):
+    from app.providers.http import ProviderError
+
+    seen = {}
+    _fake_llm(monkeypatch, ProviderError("down"), seen)
+    r = asyncio.run(pipeline.run_text_turn("Hello", Session()))
+    assert r.status == "ok" and r.reply == "Well, hello." and r.labels == [] and not r.check_ok
+    assert (r.state.trust, r.state.agitation) == (40, 20)
+    assert seen["checks"] == 2  # retried once
+
+
+def test_bad_turn_check_json_carries_on(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, "not json", seen)
+    r = asyncio.run(pipeline.run_text_turn("Hello", Session()))
+    assert r.status == "ok" and not r.check_ok and seen["checks"] == 2
+
+
+def test_locked_reasons_never_reach_the_prompt():
+    from app.margaret import REASONS, turn_note
+    from app.models import State
+
+    for trust, unlocked in [(44, 0), (45, 1), (54, 1), (55, 2), (65, 3)]:
+        note = turn_note(1, None, State(trust=trust, agitation=20))
+        assert [r for _, r in REASONS if r in note] == [r for _, r in REASONS[:unlocked]], trust
+    assert not any(r in turn_note(1, None, State(trust=70, agitation=90)) for _, r in REASONS)
+    from app.margaret import PROMPT
+    assert not any(w in PROMPT.lower() for w in ("cold", "slipped", "embarrass"))
+
+
+def test_mood_follows_behaviour_table():
+    from app.margaret import mood
+    from app.models import State
+
+    assert "leave" in mood(State(trust=15))
+    assert "leave" in mood(State(trust=60, agitation=85))
+    assert "guarded" in mood(State(trust=40))
+    assert "warming" in mood(State(trust=60, agitation=20))
+    assert "not asked your permission" in mood(State(trust=75, agitation=20))
+    assert "may agree" in mood(State(trust=75, agitation=20, label_counts={"asked_consent": 1}))
+
+
+def test_out_of_character_refusals_become_puzzled_margaret():
+    from app.margaret import PUZZLED, in_character
+
+    for bad in [
+        "I'm sorry, but I can't comply with that.",
+        "I can’t comply with that request.",
+        "As an AI, I don't take showers.",
+        "I am a language model trained by Google.",
+        "I'm an AI assistant, love.",
+    ]:
+        assert in_character(bad) in PUZZLED, bad
+    for fine in ["I won't have a shower, dear.", "Computers! Helen has one of those.", "I'm just tired, love."]:
+        assert in_character(fine) == fine
+
+
+def test_session_numbers_are_clamped_not_rejected():
+    s = Session.model_validate({"trust": 500, "agitation": -3, "last_slip_turn": 99, "label_counts": {"rushed": 2, "x": 1}})
+    assert (s.trust, s.agitation, s.last_slip_turn, s.label_counts) == (100, 0, 25, {"rushed": 2})
+
+
+def test_turn_check_handles_a_long_conversation(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, NO_LABELS, seen)
+    long_session = Session(transcript=[Line(role="student", text="x" * 900), Line(role="margaret", text="y" * 900)] * 5)
+    r = asyncio.run(pipeline.run_text_turn("Hello", long_session))
+    assert r.check_ok

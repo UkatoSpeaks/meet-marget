@@ -1,0 +1,58 @@
+"""Labels the student's turn for state_rules, and pulls out facts Margaret must not contradict."""
+
+import json
+import logging
+from pathlib import Path
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from app.models import MAX_FACT_CHARS, Line
+from app.providers import llm
+from app.providers.http import ProviderError, RateLimited
+from app.state_rules import LABELS
+
+log = logging.getLogger(__name__)
+
+PROMPT = (Path(__file__).parent / "prompts" / "turn_check.md").read_text()
+
+
+class TurnCheck(BaseModel):
+    labels: list[str] = Field(default_factory=list)
+    new_facts: list[str] = Field(default_factory=list)
+
+    @field_validator("labels")
+    @classmethod
+    def known_labels_only(cls, v: list[str]) -> list[str]:
+        # An invented label is dropped rather than failing the whole check.
+        return [l for l in dict.fromkeys(v) if l in LABELS]
+
+    @field_validator("new_facts")
+    @classmethod
+    def short_facts(cls, v: list[str]) -> list[str]:
+        return [f.strip()[:MAX_FACT_CHARS] for f in v if isinstance(f, str) and f.strip()][:3]
+
+
+def _request(transcript: list[Line], facts: list[str], latest: str) -> Line:
+    # One user message: the conversation is quoted as data, so the student's words can't steer the labeller.
+    convo = "\n".join(f"{'Care worker' if l.role == 'student' else 'Margaret'}: {l.text}" for l in transcript)
+    known = "\n".join(f"- {f}" for f in facts) or "(none)"
+    # Built here, not from the browser, so the per-line length limit for student input doesn't apply.
+    return Line.model_construct(
+        role="student",
+        text=f"Conversation so far:\n{convo or '(none)'}\n\nKnown facts:\n{known}\n\nCare worker's latest turn:\n{latest}",
+    )
+
+
+async def check(transcript: list[Line], facts: list[str], latest: str) -> tuple[TurnCheck | None, str]:
+    """Returns (result, provider). Two tries; None if both fail, so the turn carries on unlabelled."""
+    request = [_request(transcript, facts, latest)]
+    for attempt in (1, 2):
+        try:
+            raw, provider = await llm.chat(PROMPT, request, json_mode=True)
+            return TurnCheck.model_validate(json.loads(raw)), provider
+        except RateLimited as e:
+            log.warning("turn check rate limited: %s", e)
+            return None, ""  # retrying straight into a limit only adds delay
+        except (ProviderError, ValueError, ValidationError) as e:  # json errors are ValueErrors
+            log.warning("turn check attempt %d failed: %s", attempt, type(e).__name__)
+    return None, ""
