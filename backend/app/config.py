@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -24,7 +25,15 @@ class Settings(BaseSettings):
     fallback_model: str = "openai/gpt-oss-120b"
     stt_model: str = "nova-3"
     margaret_voice: str = "aura-2-theia-en"
-    trainer_voice: str = "aura-2-hyperion-en"
+    trainer_voice: str = "aura-2-hyperion-en"  # always Deepgram
+
+    # Margaret's voice provider. Deepgram by default, to save Cartesia's 20,000 free monthly credits.
+    tts_provider: Literal["deepgram", "cartesia"] = "deepgram"
+    cartesia_api_key: SecretStr | None = None
+    cartesia_voice_id: str = ""
+    cartesia_model: str = "sonic-3.6"  # checked 2026-12-24
+    cartesia_version: str = "2026-08-14"  # Cartesia-Version header, checked 2026-12-24
+    cartesia_speed: float = Field(0.9, ge=0.6, le=1.5)  # 1.0 is normal; Cartesia allows 0.6-1.5
     allowed_origins: str = "http://localhost:3000"
 
     @property

@@ -12,7 +12,6 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
-from app.providers import deepgram
 
 log = logging.getLogger(__name__)
 
@@ -65,9 +64,9 @@ def _sweep() -> None:
             job.task.cancel()
 
 
-async def _produce(job: AudioJob, text: str, voice: str) -> None:
+async def _produce(job: AudioJob, audio: AsyncIterator[bytes]) -> None:
     try:
-        async for chunk in deepgram.speak_stream(text, voice):
+        async for chunk in audio:
             await job._add(chunk)
         await job._add(done=True)
     except Exception as e:  # any failure must still release waiting readers
@@ -75,12 +74,13 @@ async def _produce(job: AudioJob, text: str, voice: str) -> None:
         await job._add(done=True, failed=True)
 
 
-def start(text: str, voice: str) -> str:
-    """Begin TTS in the background and return an unguessable id. The text never goes in a URL."""
+def start(audio: AsyncIterator[bytes]) -> str:
+    """Begin consuming a TTS stream in the background and return an unguessable id.
+    Only the id goes in a URL, never the text being spoken."""
     _sweep()
     audio_id = secrets.token_urlsafe(16)
     job = AudioJob()
-    job.task = asyncio.create_task(_produce(job, text, voice))
+    job.task = asyncio.create_task(_produce(job, audio))
     _jobs[audio_id] = job
     return audio_id
 
