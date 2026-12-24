@@ -32,10 +32,12 @@ Login, database, admin pages, RAG, LangChain or LangGraph, avatar video, open-mi
 | Turn check and Margaret | Gemini Flash-Lite |
 | Feedback report | Gemini Flash |
 | Backup LLM | Groq, GPT-OSS 120B |
-| Text-to-speech | Deepgram, Australian female voice for Margaret, a clearly different voice for the trainer message |
+| Text-to-speech | Deepgram Aura-2 (`/v1/speak`) or Flux (`/v2/speak`), picked by the voice name: `flux-*` uses Flux. Australian female voice for Margaret, a clearly different voice for the trainer message |
 | Tests | pytest |
 
-Everything must run on free tiers. Model and voice names live in environment variables. Check the provider's current docs for exact model names and API formats; do not rely on memory.
+Everything must run on free tiers or free credit (Deepgram gives $200 of credit, not a free tier). Model and voice names live in environment variables, with defaults in `config.py`. Check the provider's current docs for exact model names and API formats; do not rely on memory.
+
+Voice note: no Deepgram voice is described as elderly. The Australian female voices are `aura-2-theia-en` (Aura-2) and `flux-tegan-en`, `flux-sharon-en` (Flux). Default is `aura-2-theia-en`. Margaret's age comes from her words, not the voice. Change it with `MARGARET_VOICE` in `.env`; `uv run python -m scripts.voice_samples` saves comparison clips to `backend/samples/` (git-ignored).
 
 ## Structure
 
@@ -87,10 +89,10 @@ Key rules:
 ## API
 
 - `GET /health`: the frontend calls this on page load to wake the Render server.
-- `POST /api/turn`: audio file plus session state (JSON).
+- `POST /api/turn`: audio file plus session state (JSON). Returns Margaret's reply audio as base64 mp3 inside the JSON, so a turn is one request.
 - `POST /api/feedback`: session state. Returns the report.
 
-Margaret's opening line is a fixed audio file, so starting a session costs nothing.
+Margaret's opening line is a fixed audio file, so starting a session costs nothing. Regenerate it whenever `MARGARET_VOICE` changes.
 
 Limits: 30 seconds per recording, 25 turns per session. Reject larger uploads.
 
@@ -198,7 +200,7 @@ One page, three states: **start**, **conversation**, **feedback**.
 
 ## Cost
 
-`cost.py` estimates each session at normal paid prices, even though we run on free tiers. Keep prices in one table, with the source link and the date checked.
+`cost.py` estimates each session at normal paid prices, even though we run on free tiers. Keep prices in one table, with the source link and the date checked beside each price. Some prices change soon (Gemini 3.8 Flash doubles on 1 January 2027).
 
 ## Tests
 
@@ -210,7 +212,7 @@ One page, three states: **start**, **conversation**, **feedback**.
 
 ## Secrets
 
-Keys go in `backend/.env`, which is git-ignored. Keep `.env.example` up to date with names only. Keys are never sent to the frontend.
+Keys go in `backend/.env` (the repo-root `.env` is read as a fallback), both git-ignored. Keep `.env.example` up to date with names only. Keys are never sent to the frontend.
 
 ```
 DEEPGRAM_API_KEY=
@@ -257,5 +259,5 @@ Do one phase at a time. Stop at the end of each phase, say what works and what d
 - Keep functions small and typed. Comment on why, not what.
 - Do not add a dependency without saying why.
 - Do not say something works unless you ran it. Say what you could not test, such as the microphone.
-- Commit in small steps with clear messages. Do not push. I review, test and push.
+- Never commit or push. At the end of each phase, suggest `git add` commands and commit messages, split into small commits. I review, test, commit and push.
 - If this file and the code disagree, or a rule here seems wrong, tell me. Do not quietly work around it.
