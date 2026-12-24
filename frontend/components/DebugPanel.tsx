@@ -1,17 +1,23 @@
 import type { Timings } from "@/lib/api";
 
-export type TurnDebug = Timings & { provider: string; round_trip_ms: number; to_audio_ms: number };
+export type TurnDebug = Timings & {
+  provider: string;
+  playback: "stream" | "full" | "";
+  text_ms: number;
+  first_audio_ms: number;
+  done_ms: number;
+};
 
-/** Shown only with ?debug=1. "To audio" is release → Margaret's voice starting, the 3 s target. */
+/** Shown only with ?debug=1. Times from release are what the student feels; "first audio" is the 3 s target. */
 export function DebugPanel({ last }: { last: TurnDebug | null }) {
   const rows: [string, number | string][] = last
     ? [
         ["Speech to text", `${last.stt_ms} ms`],
         [`LLM (${last.provider})`, `${last.llm_ms} ms`],
-        ["Text to speech", `${last.tts_ms} ms`],
-        ["Server total", `${last.total_ms} ms`],
-        ["Round trip", `${last.round_trip_ms} ms`],
-        ["Release to audio", `${last.to_audio_ms} ms`],
+        ["Server, to reply text", `${last.total_ms} ms`],
+        ["Release to text shown", `${last.text_ms} ms`],
+        [`Release to first audio (${last.playback || "…"})`, last.first_audio_ms ? `${last.first_audio_ms} ms` : "…"],
+        ["Release to end of reply (total)", last.done_ms ? `${last.done_ms} ms` : "…"],
       ]
     : [];
   return (

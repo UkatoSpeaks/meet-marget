@@ -1,7 +1,6 @@
-import base64
 import time
 
-from app import margaret
+from app import audio_store, margaret
 from app.config import get_settings
 from app.models import Line, Session, Timings, TurnResult
 from app.providers import deepgram
@@ -37,9 +36,7 @@ async def run_turn(audio: bytes, content_type: str, session: Session) -> TurnRes
     result = await run_text_turn(text, session)
     result.timings.stt_ms = stt_ms
     if result.status == "ok":
-        t = time.perf_counter()
-        audio_out = await deepgram.speak(result.reply, get_settings().margaret_voice)
-        result.timings.tts_ms = _ms(t)
-        result.audio_b64 = base64.b64encode(audio_out).decode()
+        # Start TTS now so audio is already flowing when the browser asks for it.
+        result.audio_id = audio_store.start(result.reply, get_settings().margaret_voice)
     result.timings.total_ms = _ms(start)
     return result

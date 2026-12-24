@@ -21,14 +21,13 @@ class Session(BaseModel):
 class Timings(BaseModel):
     stt_ms: int = 0
     llm_ms: int = 0
-    tts_ms: int = 0
-    total_ms: int = 0
+    total_ms: int = 0  # until the reply text is ready; audio streams separately
 
 
 class TurnResult(BaseModel):
     status: Literal["ok", "empty"]
     student_text: str = ""
     reply: str = ""
-    audio_b64: str = ""  # mp3
+    audio_id: str = ""  # fetch the mp3 stream from GET /api/audio/{audio_id}
     llm_provider: str = ""
     timings: Timings = Field(default_factory=Timings)

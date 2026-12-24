@@ -1,12 +1,15 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import pipeline
+from app import audio_store, pipeline
 from app.config import get_settings
 from app.models import MAX_TURNS, Session, TurnResult
+from app.providers import http
 from app.providers.http import ProviderError, RateLimited
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -14,7 +17,15 @@ log = logging.getLogger("meet-margaret")
 
 MAX_AUDIO_BYTES = 2 * 1024 * 1024  # 30 s of Opus or AAC is ~0.5 MB
 
-app = FastAPI(title="Meet Margaret")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    http.client()  # one keep-alive client for every provider, created once at startup
+    yield
+    await http.close()
+
+
+app = FastAPI(title="Meet Margaret", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().origins,
@@ -55,3 +66,17 @@ async def turn(audio: UploadFile = File(...), session: str = Form(...)) -> TurnR
     # Timings only: never log transcripts or audio.
     log.info("turn %s via %s %s", result.status, result.llm_provider or "-", result.timings.model_dump())
     return result
+
+
+@app.get("/api/audio/{audio_id}")
+async def audio(audio_id: str) -> Response:
+    job = audio_store.get(audio_id)
+    if job is None:
+        raise HTTPException(404, "Audio expired")
+    await job.first_chunk()
+    if job.failed and not job.chunks:
+        raise HTTPException(502, "provider_error")
+    headers = {"Cache-Control": "no-store"}
+    if job.done:  # already complete (e.g. Safari's second request): send it whole with a length
+        return Response(b"".join(job.chunks), media_type="audio/mpeg", headers=headers)
+    return StreamingResponse(job.stream(), media_type="audio/mpeg", headers=headers)

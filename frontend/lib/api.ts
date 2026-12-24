@@ -3,16 +3,19 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export type Line = { role: "student" | "margaret"; text: string };
 export type Session = { transcript: Line[] };
 
-export type Timings = { stt_ms: number; llm_ms: number; tts_ms: number; total_ms: number };
+export type Timings = { stt_ms: number; llm_ms: number; total_ms: number };
 
 export type TurnResult = {
   status: "ok" | "empty";
   student_text: string;
   reply: string;
-  audio_b64: string;
+  audio_id: string;
   llm_provider: string;
   timings: Timings;
 };
+
+/** Margaret's reply audio. Only a random id goes in the URL, never her words. */
+export const audioUrl = (id: string) => `${API}/api/audio/${encodeURIComponent(id)}`;
 
 /** Error with a message that is safe and plain enough to show the student. */
 export class TurnError extends Error {

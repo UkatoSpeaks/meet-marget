@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
 import { TalkButton, type Phase } from "@/components/TalkButton";
 import { Transcript } from "@/components/Transcript";
-import { health, sendTurn, TurnError, type Line } from "@/lib/api";
-import { unlockAudio } from "@/lib/audio";
+import { audioUrl, health, sendTurn, TurnError, type Line } from "@/lib/api";
+import { playReply, unlockAudio } from "@/lib/audio";
 import { micErrorMessage, MIN_RECORDING_MS, openMic, Recorder, type Recording } from "@/lib/recorder";
 
 type Server = "checking" | "waking" | "ready" | "offline";
@@ -89,10 +89,8 @@ export default function Home() {
   const submit = async (rec: Recording) => {
     setPhase("thinking");
     setNotice(null);
-    const sent = now();
     try {
       const result = await sendTurn(rec.blob, { transcript: lines });
-      const roundTrip = since(sent);
       if (result.status === "empty") {
         setPhase("idle");
         return setNotice({ text: "I didn't catch that. Hold the button and try again." });
@@ -102,21 +100,32 @@ export default function Home() {
         { role: "student", text: result.student_text },
         { role: "margaret", text: result.reply },
       ]);
-      const el = audio.current!;
-      el.src = `data:audio/mpeg;base64,${result.audio_b64}`;
-      el.onplaying = () =>
-        setLastTurn({
-          ...result.timings,
-          provider: result.llm_provider,
-          round_trip_ms: roundTrip,
-          to_audio_ms: since(releasedAt.current),
-        });
-      el.onended = () => setPhase("idle");
+      // Her words are on screen now; the voice follows as it streams in.
+      setLastTurn({
+        ...result.timings,
+        provider: result.llm_provider,
+        playback: "",
+        text_ms: since(releasedAt.current),
+        first_audio_ms: 0,
+        done_ms: 0,
+      });
       setPhase("speaking");
-      await el.play().catch(() => {
+      const patch = (p: Partial<TurnDebug>) => setLastTurn((t) => t && { ...t, ...p });
+      const el = audio.current!;
+      el.onplaying = () => {
+        const ms = since(releasedAt.current);
+        setLastTurn((t) => t && (t.first_audio_ms ? t : { ...t, first_audio_ms: ms }));
+      };
+      el.onended = () => {
+        patch({ done_ms: since(releasedAt.current) });
+        setPhase("idle");
+      };
+      try {
+        patch({ playback: await playReply(el, audioUrl(result.audio_id)) });
+      } catch {
         setPhase("idle");
         setNotice({ text: "Margaret's reply couldn't play. Check your volume and read her reply above." });
-      });
+      }
     } catch (err) {
       setPhase("idle");
       const e = err instanceof TurnError ? err : new TurnError("Something went wrong. Try again.");

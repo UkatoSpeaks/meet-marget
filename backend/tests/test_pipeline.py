@@ -80,3 +80,55 @@ def test_rejects_oversized_upload():
 def test_rejects_bad_session():
     r = client.post("/api/turn", files={"audio": ("a.webm", b"x", "audio/webm")}, data={"session": "not json"})
     assert r.status_code == 422
+
+
+def test_slow_gemini_switches_to_groq(monkeypatch):
+    from pydantic import SecretStr
+
+    async def slow(*_):
+        await asyncio.sleep(10)
+
+    async def groq(*_):
+        return "Groq Margaret"
+
+    monkeypatch.setattr(llm, "_gemini", slow)
+    monkeypatch.setattr(llm, "_groq", groq)
+    monkeypatch.setattr(llm, "GEMINI_HEDGE_SECONDS", 0.05)
+    monkeypatch.setattr(get_settings(), "groq_api_key", SecretStr("x"))
+    assert asyncio.run(llm.chat("sys", [Line(role="student", text="hi")])) == ("Groq Margaret", "groq")
+
+
+def test_audio_store_streams_chunks_to_every_reader(monkeypatch):
+    from app import audio_store
+
+    async def fake_stream(text, voice):
+        for c in (b"ab", b"cd"):
+            await asyncio.sleep(0.01)
+            yield c
+
+    monkeypatch.setattr(audio_store.deepgram, "speak_stream", fake_stream)
+
+    async def run():
+        job = audio_store.get(audio_store.start("hello", "voice"))
+        first, second = await asyncio.gather(_collect(job.stream()), _collect(job.stream()))
+        return first, second, job
+
+    first, second, job = asyncio.run(run())
+    assert first == second == b"abcd" and job.done and not job.failed
+
+
+async def _collect(stream):
+    return b"".join([c async for c in stream])
+
+
+def test_unknown_audio_id_is_404():
+    assert client.get("/api/audio/nope").status_code == 404
+
+
+def test_trim_keeps_two_sentences_and_splits_run_together_replies():
+    from app.margaret import trim
+
+    run_together = "A quick splash at the sink will do, love. Then my tea.Sure thing, dear. Grab a basin."
+    assert trim(run_together) == "A quick splash at the sink will do, love. Then my tea."
+    assert trim("No thank you! I'm fine.") == "No thank you! I'm fine."
+    assert trim("  Well, I suppose so  ") == "Well, I suppose so"

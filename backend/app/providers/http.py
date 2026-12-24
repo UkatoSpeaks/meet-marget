@@ -4,7 +4,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-# One shared client keeps TLS connections warm between turns, which matters for the 3 s target.
+# One shared keep-alive client for every provider, so turns reuse warm TLS connections.
 _client: httpx.AsyncClient | None = None
 
 
@@ -17,10 +17,21 @@ class RateLimited(ProviderError):
 
 
 def client() -> httpx.AsyncClient:
+    """The shared client. The app creates it at startup; scripts get it on first use."""
     global _client
     if _client is None:
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0))
+        _client = httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0, connect=5.0),
+            limits=httpx.Limits(max_keepalive_connections=20, keepalive_expiry=120),
+        )
     return _client
+
+
+async def close() -> None:
+    global _client
+    if _client is not None:
+        await _client.aclose()
+        _client = None
 
 
 async def post(name: str, url: str, **kwargs) -> httpx.Response:

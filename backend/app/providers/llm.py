@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from app.config import get_settings
@@ -70,15 +71,26 @@ async def _groq(system: str, lines: list[Line]) -> str:
     return text
 
 
+GEMINI_HEDGE_SECONDS = 2.5
+
+
 async def chat(system: str, lines: list[Line]) -> tuple[str, str]:
-    """Returns (reply, provider). Gemini first; Groq only if its key is set."""
+    """Returns (reply, provider). Gemini first; Groq only if its key is set.
+
+    With Groq available, a Gemini call slower than 2.5 s is abandoned for Groq: a fast
+    reply matters more than which model wrote it. Without Groq, Gemini gets its full timeout.
+    """
     s = get_settings()
     try:
-        return await _gemini(system, lines, s.fast_model), "gemini"
+        if not s.groq_api_key:
+            return await _gemini(system, lines, s.fast_model), "gemini"
+        return await asyncio.wait_for(_gemini(system, lines, s.fast_model), GEMINI_HEDGE_SECONDS), "gemini"
     except RateLimited:
         if not s.groq_api_key:
             raise LimitReached("gemini rate limited, no fallback configured") from None
         log.warning("gemini rate limited, using groq")
+    except TimeoutError:
+        log.warning("gemini slower than %.1fs, using groq", GEMINI_HEDGE_SECONDS)
     except ProviderError as e:
         if not s.groq_api_key:
             raise

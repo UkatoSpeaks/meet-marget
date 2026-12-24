@@ -22,3 +22,22 @@ export function unlockAudio(el: HTMLAudioElement): void {
   el.src = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
   el.play().catch(() => {});
 }
+
+/**
+ * Play the reply as it streams in. If the browser can't play the stream (older Safari
+ * builds can be strict about unsized audio), download the whole mp3 and play that instead.
+ * The server keeps the audio for 60 s, so the second request costs no extra TTS.
+ */
+export async function playReply(el: HTMLAudioElement, url: string): Promise<"stream" | "full"> {
+  try {
+    el.src = url;
+    await el.play();
+    return "stream";
+  } catch {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`audio ${r.status}`);
+    el.src = URL.createObjectURL(await r.blob());
+    await el.play();
+    return "full";
+  }
+}
