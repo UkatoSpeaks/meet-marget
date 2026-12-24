@@ -20,4 +20,5 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["live: calls real LLM/speech APIs; excluded from the default run"]
-addopts = "-m 'not live'"
+# --tb=short: long tracebacks print call arguments, which would include API key headers.
+addopts = "-m 'not live' --tb=short"

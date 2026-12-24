@@ -2,6 +2,7 @@ import type { Timings } from "@/lib/api";
 
 export type TurnDebug = Timings & {
   provider: string;
+  memory_slip: string;
   playback: "stream" | "full" | "";
   text_ms: number;
   first_audio_ms: number;
@@ -14,6 +15,7 @@ export function DebugPanel({ last }: { last: TurnDebug | null }) {
     ? [
         ["Speech to text", `${last.stt_ms} ms`],
         [`LLM (${last.provider})`, `${last.llm_ms} ms`],
+        ["Memory slip", last.memory_slip || "none"],
         ["Server, to reply text", `${last.total_ms} ms`],
         ["Release to text shown", `${last.text_ms} ms`],
         [`Release to first audio (${last.playback || "…"})`, last.first_audio_ms ? `${last.first_audio_ms} ms` : "…"],

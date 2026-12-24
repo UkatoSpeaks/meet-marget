@@ -77,22 +77,41 @@ GEMINI_HEDGE_SECONDS = 2.5
 async def chat(system: str, lines: list[Line]) -> tuple[str, str]:
     """Returns (reply, provider). Gemini first; Groq only if its key is set.
 
-    With Groq available, a Gemini call slower than 2.5 s is abandoned for Groq: a fast
-    reply matters more than which model wrote it. Without Groq, Gemini gets its full timeout.
+    With Groq available, a Gemini call still running at 2.5 s gets Groq started alongside it
+    rather than abandoned: whichever valid reply lands first wins and the other is cancelled.
+    A Gemini error starts Groq at once. Without Groq, Gemini gets its full timeout.
     """
     s = get_settings()
-    try:
-        if not s.groq_api_key:
-            return await _gemini(system, lines, s.fast_model), "gemini"
-        return await asyncio.wait_for(_gemini(system, lines, s.fast_model), GEMINI_HEDGE_SECONDS), "gemini"
-    except RateLimited:
-        if not s.groq_api_key:
+    gemini = asyncio.create_task(_gemini(system, lines, s.fast_model))
+    if not s.groq_api_key:
+        try:
+            return await gemini, "gemini"
+        except RateLimited:
             raise LimitReached("gemini rate limited, no fallback configured") from None
-        log.warning("gemini rate limited, using groq")
-    except TimeoutError:
-        log.warning("gemini slower than %.1fs, using groq", GEMINI_HEDGE_SECONDS)
-    except ProviderError as e:
-        if not s.groq_api_key:
-            raise
-        log.warning("gemini failed (%s), using groq", e)
-    return await _groq(system, lines), "groq"
+
+    names = {gemini: "gemini"}
+    done, pending = await asyncio.wait({gemini}, timeout=GEMINI_HEDGE_SECONDS)
+    if done:
+        if gemini.exception() is None:
+            return gemini.result(), "gemini"
+        log.warning("gemini failed (%s), using groq", gemini.exception())
+    else:
+        log.warning("gemini slower than %.1fs, starting groq alongside", GEMINI_HEDGE_SECONDS)
+    groq = asyncio.create_task(_groq(system, lines))
+    names[groq] = "groq"
+    pending.add(groq)
+
+    error: BaseException | None = None
+    try:
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                if task.exception() is None:
+                    return task.result(), names[task]
+                error = task.exception()
+                log.warning("%s failed (%s)", names[task], error)
+        assert error is not None
+        raise error
+    finally:
+        for task in pending:
+            task.cancel()

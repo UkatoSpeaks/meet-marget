@@ -1,15 +1,21 @@
 import asyncio
 import os
 
-# Fake keys so settings load without a real .env; no test here touches the network.
-os.environ.setdefault("DEEPGRAM_API_KEY", "test")
-os.environ.setdefault("GEMINI_API_KEY", "test")
-
 import pytest
+from pydantic import ValidationError
+
+from app.config import get_settings
+
+# Fake keys only when there is no real .env, so settings load in CI. Setting them always would
+# also hand the live scenario tests a fake key whenever both files are collected.
+try:
+    get_settings()
+except ValidationError:
+    os.environ.setdefault("DEEPGRAM_API_KEY", "test")
+    os.environ.setdefault("GEMINI_API_KEY", "test")
 from fastapi.testclient import TestClient
 
 from app import main, pipeline
-from app.config import get_settings
 from app.models import Line, Session
 from app.providers import llm
 from app.providers.http import RateLimited
@@ -98,6 +104,68 @@ def test_slow_gemini_switches_to_groq(monkeypatch):
     assert asyncio.run(llm.chat("sys", [Line(role="student", text="hi")])) == ("Groq Margaret", "groq")
 
 
+def _groq_settings(monkeypatch, hedge=0.05):
+    from pydantic import SecretStr
+
+    monkeypatch.setattr(llm, "GEMINI_HEDGE_SECONDS", hedge)
+    monkeypatch.setattr(get_settings(), "groq_api_key", SecretStr("x"))
+
+
+def test_slow_gemini_still_wins_if_it_beats_groq(monkeypatch):
+    cancelled = []
+
+    async def gemini(*_):
+        await asyncio.sleep(0.1)
+        return "Gemini Margaret"
+
+    async def groq(*_):
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            cancelled.append("groq")
+            raise
+
+    async def run():
+        result = await llm.chat("sys", [Line(role="student", text="hi")])
+        await asyncio.sleep(0)  # let the cancellation land
+        return result
+
+    monkeypatch.setattr(llm, "_gemini", gemini)
+    monkeypatch.setattr(llm, "_groq", groq)
+    _groq_settings(monkeypatch)
+    assert asyncio.run(run()) == ("Gemini Margaret", "gemini")
+    assert cancelled == ["groq"]
+
+
+def test_groq_failure_waits_for_slow_gemini(monkeypatch):
+    from app.providers.http import ProviderError
+
+    async def gemini(*_):
+        await asyncio.sleep(0.15)
+        return "Gemini Margaret"
+
+    async def groq(*_):
+        raise ProviderError("groq returned 500")
+
+    monkeypatch.setattr(llm, "_gemini", gemini)
+    monkeypatch.setattr(llm, "_groq", groq)
+    _groq_settings(monkeypatch)
+    assert asyncio.run(llm.chat("sys", [Line(role="student", text="hi")])) == ("Gemini Margaret", "gemini")
+
+
+def test_both_failing_raises(monkeypatch):
+    from app.providers.http import ProviderError
+
+    async def bad(*_):
+        raise ProviderError("down")
+
+    monkeypatch.setattr(llm, "_gemini", bad)
+    monkeypatch.setattr(llm, "_groq", bad)
+    _groq_settings(monkeypatch)
+    with pytest.raises(ProviderError):
+        asyncio.run(llm.chat("sys", [Line(role="student", text="hi")]))
+
+
 def test_audio_store_streams_chunks_to_every_reader(monkeypatch):
     from app import audio_store
 
@@ -130,6 +198,44 @@ def test_trim_keeps_two_sentences_and_splits_run_together_replies():
     assert trim(run_together) == "A quick splash at the sink will do, love. Then my tea."
     assert trim("No thank you! I'm fine.") == "No thank you! I'm fine."
     assert trim("  Well, I suppose so  ") == "Well, I suppose so"
+
+
+def test_trim_does_not_split_on_titles():
+    from app.margaret import trim
+
+    assert trim("Is Mrs. Brown coming? Dr. Patel said so. Then tea.") == "Is Mrs. Brown coming? Dr. Patel said so."
+    assert trim("Mr. Ellis was my husband. Ms. Lee is lovely.Sure.") == "Mr. Ellis was my husband. Ms. Lee is lovely."
+    assert trim("I had tea.Sure you did. Off you go.") == "I had tea. Sure you did."
+
+
+def test_memory_slips_never_early_then_at_most_once_in_five():
+    from app.margaret import slip_allowed
+
+    assert not any(slip_allowed(t, 0) for t in (1, 2, 3))
+    assert slip_allowed(4, 0)
+    assert not any(slip_allowed(t, 4) for t in (5, 6, 7, 8))
+    assert slip_allowed(9, 4)
+
+
+def test_pipeline_records_slip_and_tells_the_prompt(monkeypatch):
+    seen = {}
+
+    async def fake_chat(system, lines):
+        seen["system"] = system
+        return "Is it Tuesday, love?", "gemini"
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    monkeypatch.setattr(pipeline.random, "random", lambda: 0.0)  # always slip when allowed
+    session = Session(transcript=[Line(role="student", text="hi"), Line(role="margaret", text="hello")] * 3)
+    result = asyncio.run(pipeline.run_text_turn("How are you?", session))
+    assert result.memory_slip in {"day", "time", "repeat"} and result.last_slip_turn == 4
+    assert "memory slip" in seen["system"] and "name" in seen["system"]
+
+    session.last_slip_turn = 4
+    session.transcript += [Line(role="student", text="hi"), Line(role="margaret", text="hello")]
+    result = asyncio.run(pipeline.run_text_turn("And now?", session))
+    assert result.memory_slip == "" and result.last_slip_turn == 4
+    assert "No memory slips" in seen["system"]
 
 
 def _deepgram_fake(monkeypatch):

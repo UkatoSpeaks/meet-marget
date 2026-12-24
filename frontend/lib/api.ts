@@ -1,7 +1,7 @@
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Line = { role: "student" | "margaret"; text: string };
-export type Session = { transcript: Line[] };
+export type Session = { transcript: Line[]; last_slip_turn: number };
 
 export type Timings = { stt_ms: number; llm_ms: number; total_ms: number };
 
@@ -11,8 +11,14 @@ export type TurnResult = {
   reply: string;
   audio_id: string;
   llm_provider: string;
+  memory_slip: string;
+  last_slip_turn: number;
   timings: Timings;
 };
+
+/** Her fixed first line, pre-recorded (backend: scripts/voice_samples.py opening) so starting costs nothing. */
+export const OPENING_LINE = "Oh, hello dear. Are you the new one?";
+export const OPENING_AUDIO = "/margaret-opening.mp3";
 
 /** Margaret's reply audio. Only a random id goes in the URL, never her words. */
 export const audioUrl = (id: string) => `${API}/api/audio/${encodeURIComponent(id)}`;

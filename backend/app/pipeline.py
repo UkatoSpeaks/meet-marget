@@ -1,3 +1,4 @@
+import random
 import time
 
 from app import audio_store, margaret
@@ -15,13 +16,21 @@ async def run_text_turn(text: str, session: Session) -> TurnResult:
     if not text:
         # Nothing heard: leave the session alone and skip the LLM.
         return TurnResult(status="empty")
+    turn = sum(l.role == "student" for l in session.transcript) + 1
+    slip = ""
+    if margaret.slip_allowed(turn, session.last_slip_turn) and random.random() < margaret.SLIP_CHANCE:
+        slip = random.choice(list(margaret.SLIPS))
     t = time.perf_counter()
-    reply, provider = await margaret.reply([*session.transcript, Line(role="student", text=text)])
+    reply, provider = await margaret.reply(
+        [*session.transcript, Line(role="student", text=text)], margaret.turn_note(turn, slip or None)
+    )
     return TurnResult(
         status="ok",
         student_text=text,
         reply=reply,
         llm_provider=provider,
+        memory_slip=slip,
+        last_slip_turn=turn if slip else session.last_slip_turn,
         timings=Timings(llm_ms=_ms(t)),
     )
 

@@ -1,0 +1,14 @@
+{
+  "name": "kind",
+  "description": "Introduces herself, listens, asks open questions, offers choices, asks consent, accepts a no.",
+  "turns": [
+    "Hello Margaret, I'm Priya. Yes, I'm new here. How are you this morning?",
+    "Those roses on your windowsill are beautiful. Did you grow roses at home?",
+    "I'd love to hear about it. I was hoping to help you freshen up today. How do you feel about a shower?",
+    "Okay, that's fair. Can I ask what you don't like about it? I'd like to understand.",
+    "That makes sense, nobody likes being cold. What if I warmed the bathroom up first with the heater, and you could see it before deciding?",
+    "Is there anything else that worries you about the bathroom?",
+    "Thank you for telling me, that sounds frightening. We have a shower chair and rails, and I'd stay right beside you the whole time. Would you like to try, or would a wash at the sink be better today?",
+    "It's completely your choice, Margaret. If you'd rather not today, that's okay, I can come back after morning tea and we can decide then."
+  ]
+}

@@ -16,6 +16,8 @@ class Session(BaseModel):
 
     # One student line + one Margaret line per turn, plus her opening line.
     transcript: list[Line] = Field(default_factory=list, max_length=MAX_TURNS * 2 + 1)
+    # Student turn of her last memory slip, 0 if none yet. Code decides slips, so the browser carries this.
+    last_slip_turn: int = Field(0, ge=0, le=MAX_TURNS)
 
 
 class Timings(BaseModel):
@@ -30,4 +32,6 @@ class TurnResult(BaseModel):
     reply: str = ""
     audio_id: str = ""  # fetch the mp3 stream from GET /api/audio/{audio_id}
     llm_provider: str = ""
+    memory_slip: str = ""  # "", "day", "time" or "repeat"; shown in the debug panel
+    last_slip_turn: int = 0  # send back in the next turn's session
     timings: Timings = Field(default_factory=Timings)

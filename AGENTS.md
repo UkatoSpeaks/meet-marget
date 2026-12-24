@@ -32,7 +32,7 @@ Login, database, admin pages, RAG, LangChain or LangGraph, avatar video, open-mi
 | Turn check and Margaret | Gemini Flash-Lite |
 | Feedback report | Gemini Flash |
 | Backup LLM | Groq, GPT-OSS 120B |
-| Text-to-speech | Margaret: Deepgram (default) or Cartesia Sonic, chosen by `TTS_PROVIDER`; if Cartesia fails or runs out of credits, Deepgram. Deepgram uses Aura-2 (`/v1/speak`) or Flux (`/v2/speak`), picked by the voice name: `flux-*` uses Flux. Trainer message: always Deepgram, a clearly different voice |
+| Text-to-speech | Margaret: Cartesia Sonic, voice Suzanne (en-AU), in production; Deepgram during development. Chosen by `TTS_PROVIDER`; if Cartesia fails or runs out of credits, Deepgram. Deepgram uses Aura-2 (`/v1/speak`) or Flux (`/v2/speak`), picked by the voice name: `flux-*` uses Flux. Trainer message: always Deepgram, a clearly different voice |
 | Tests | pytest |
 
 Everything must run on free tiers or free credit (Deepgram gives $200 of credit, not a free tier). Model and voice names live in environment variables, with defaults in `config.py`. Check the provider's current docs for exact model names and API formats; do not rely on memory.
@@ -40,6 +40,8 @@ Everything must run on free tiers or free credit (Deepgram gives $200 of credit,
 Voice note: no Deepgram voice is described as elderly. The Australian female voices are `aura-2-theia-en` (Aura-2) and `flux-tegan-en`, `flux-sharon-en` (Flux). Default is `aura-2-theia-en`. Margaret's age comes from her words, not the voice. Change it with `MARGARET_VOICE` in `.env`; `uv run python -m scripts.voice_samples` saves comparison clips to `backend/samples/` (git-ignored).
 
 Cartesia: the Deepgram voices sound too young for Margaret, so Cartesia Sonic (`sonic-3.6`, `POST https://api.cartesia.ai/tts/bytes`, header `Cartesia-Version: 2026-08-14`, checked 2026-12-24) is a second provider for her voice only. Set `TTS_PROVIDER=cartesia`, `CARTESIA_API_KEY` and `CARTESIA_VOICE_ID`. `CARTESIA_SPEED` defaults to 0.9 (1.0 is normal, allowed 0.6 to 1.5). Keep `TTS_PROVIDER=deepgram` during development: the free plan has 20,000 credits a month, at 1 credit per character. Cartesia does not document its out-of-credits status code, so any Cartesia error before audio starts falls back to Deepgram. `uv run python -m scripts.voice_samples cartesia` saves a sample.
+
+**Decided 2026-12-24: Margaret's voice is Cartesia Suzanne** (`8634bd27-0acf-4056-b014-4fea0385ed9e`, native Australian, "matured" in Cartesia's library, which has no older British female voices), with `locale: en-AU` and speed 0.9. It is the default `CARTESIA_VOICE_ID`. Set `TTS_PROVIDER=cartesia` for the deployed app and demos; keep `TTS_PROVIDER=deepgram` while developing, so turns use Theia while the opening line is Suzanne.
 
 ## Structure
 
@@ -78,7 +80,7 @@ meet-margaret/
 3. The turn check (LLM, JSON output) labels the student's turn. The distress phrase list runs in code at the same time.
 4. If distress is found, stop here and return the out-of-character message.
 5. `state_rules.py` updates trust and agitation from the labels.
-6. Margaret's LLM call gets her profile, state, known facts and transcript, and returns her reply.
+6. Margaret's LLM call gets her profile, state, known facts and transcript, plus a per-turn note from code (turn number, and whether a memory slip is allowed), and returns her reply.
 7. Start Deepgram text-to-speech in the background and give it a random `audio_id`.
 8. Return the transcript text, reply, `audio_id`, new state, timings and cost. The browser shows the reply text at once, then plays `GET /api/audio/{audio_id}` as it streams.
 
@@ -96,7 +98,7 @@ Key rules:
 - `GET /api/audio/{audio_id}`: streams Margaret's mp3 as Deepgram generates it. TTS starts during `POST /api/turn`, and every request for the same id reads one shared buffer, so a repeat request costs no extra TTS. Ids live in memory for 60 seconds. Never put reply text in a URL. If the browser can't play the stream (Safari), it downloads the whole mp3 from the same URL instead.
 - `POST /api/feedback`: session state. Returns the report.
 
-Margaret's opening line is a fixed audio file, so starting a session costs nothing. Regenerate it whenever `MARGARET_VOICE` changes.
+Margaret's opening line, "Oh, hello dear. Are you the new one?", is a fixed audio file (`frontend/public/margaret-opening.mp3`, recorded with Suzanne), so starting a session costs nothing. The frontend plays it on Start and puts it first in the transcript. Regenerate it with `uv run python -m scripts.voice_samples opening` whenever her Cartesia voice or speed changes.
 
 Limits: 30 seconds per recording, 25 turns per session. Reject larger uploads.
 
@@ -119,9 +121,9 @@ How she speaks:
 
 Memory:
 
-- The app keeps the full transcript and a list of facts, such as the student's name, promises made and choices offered.
-- She may forget small things, such as the time or what day it is. She must not contradict the facts list, and she always remembers how the student made her feel.
-- Forgetting is allowed at most about once every five turns, so it reads as memory loss and not a bug.
+- The app keeps the full transcript. From Phase 3 it also keeps a list of facts, such as the student's name, promises made and choices offered, returned by the turn check in the same call.
+- She may forget small things. She must not contradict the facts list, and she always remembers how the student made her feel.
+- **Code decides when a slip is allowed** (`margaret.py`), not the LLM: never in the first 3 turns, then at most once in any 5 turns (when allowed, a 50% chance). The browser carries `last_slip_turn`. A slip is about the day, the time, or re-asking one of her own earlier questions. Never the student's name, promises, or how they treated her.
 
 ## Trust and agitation
 
@@ -197,7 +199,7 @@ One page, three states: **start**, **conversation**, **feedback**.
 
 ## Reliability
 
-- Every outside call has a timeout and one retry, using one shared keep-alive HTTP client created at startup. If Gemini fails, is rate limited (429: no retry) or takes over 2.5 seconds, use Groq, if `GROQ_API_KEY` is set. Without Groq, a 429 shows a clear "limit reached" message.
+- Every outside call has a timeout and one retry, using one shared keep-alive HTTP client created at startup. If Gemini fails, is rate limited (429: no retry) or is still running at 2.5 seconds, start Groq, if `GROQ_API_KEY` is set. A slow Gemini keeps running: the first valid reply wins and the other call is cancelled. `uv run python -m scripts.llm_benchmark` times both providers. Without Groq, a 429 shows a clear "limit reached" message.
 - Validate all LLM JSON with Pydantic. If the turn check fails twice, carry on with no labels, but still apply the distress phrase list.
 - Target: under 3 seconds from release to Margaret's first audio. Measure it before trying to improve it.
 - Log timings and errors. Do not log transcripts or save audio.
@@ -267,8 +269,8 @@ cd frontend && npm run lint && npm run build
 Do one phase at a time. Stop at the end of each phase, say what works and what does not, and wait for my go-ahead.
 
 1. **Voice loop.** Hold, speak, get a simple reply, hear it. Show the delay per step. Done when it works in Chrome on localhost.
-2. **Margaret.** Profile, transcript, facts list. Done when she uses the student's name several turns later.
-3. **Behaviour.** Turn check, trust rules, unit tests. Done when a rude and a kind student get clearly different conversations.
+2. **Margaret.** Profile, transcript, opening line, memory slips decided by code. Done when she uses the student's name several turns later.
+3. **Behaviour.** Turn check (labels and facts list in one call), trust rules, unit tests. Done when a rude and a kind student get clearly different conversations.
 4. **Distress.** Both checks, fixed message, second voice. Done when the distressed scenarios stop and the annoyed one does not.
 5. **Feedback.** Report and quote check.
 6. **Polish and deploy.** Error states, accessibility, live scenarios, Vercel and Render, README.

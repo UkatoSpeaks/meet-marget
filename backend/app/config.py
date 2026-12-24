@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     # Margaret's voice provider. Deepgram by default, to save Cartesia's 20,000 free monthly credits.
     tts_provider: Literal["deepgram", "cartesia"] = "deepgram"
     cartesia_api_key: SecretStr | None = None
-    cartesia_voice_id: str = ""
+    cartesia_voice_id: str = "8634bd27-0acf-4056-b014-4fea0385ed9e"  # Suzanne (en-AU), chosen 2026-12-24
     cartesia_model: str = "sonic-3.6"  # checked 2026-12-24
     cartesia_version: str = "2026-08-14"  # Cartesia-Version header, checked 2026-12-24
     cartesia_speed: float = Field(0.9, ge=0.6, le=1.5)  # 1.0 is normal; Cartesia allows 0.6-1.5
