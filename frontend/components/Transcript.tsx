@@ -3,7 +3,10 @@ import type { Line } from "@/lib/api";
 
 export function Transcript({ lines }: { lines: Line[] }) {
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [lines.length]);
+  // Braces matter: newer Chrome returns a Promise from scrollIntoView, and React would call it as a cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [lines.length]);
 
   if (!lines.length)
     return <p className="text-stone-600">Your conversation will appear here. Start by introducing yourself.</p>;
