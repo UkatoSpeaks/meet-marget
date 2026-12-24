@@ -1,4 +1,5 @@
 import logging
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -53,3 +54,25 @@ async def post(name: str, url: str, **kwargs) -> httpx.Response:
             raise ProviderError(f"{name} returned {r.status_code}")
         return r
     raise AssertionError("unreachable")
+
+
+async def stream_post(name: str, url: str, **kwargs) -> AsyncIterator[bytes]:
+    """Yield the response body as it arrives. Retries once, but only before any bytes are sent."""
+    sent = False
+    for attempt in (1, 2):
+        try:
+            async with client().stream("POST", url, **kwargs) as r:
+                if r.status_code == 429:
+                    raise RateLimited(f"{name} rate limited")
+                if r.status_code >= 500 and attempt == 1:
+                    log.warning("%s attempt 1 got %d, retrying", name, r.status_code)
+                    continue
+                if r.status_code >= 400:
+                    raise ProviderError(f"{name} returned {r.status_code}")
+                async for chunk in r.aiter_bytes():
+                    sent = True
+                    yield chunk
+                return
+        except httpx.TransportError as e:
+            if sent or attempt == 2:
+                raise ProviderError(f"{name} failed: {type(e).__name__}") from None
