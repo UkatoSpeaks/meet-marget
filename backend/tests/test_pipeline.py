@@ -101,15 +101,13 @@ def test_slow_gemini_switches_to_groq(monkeypatch):
 def test_audio_store_streams_chunks_to_every_reader(monkeypatch):
     from app import audio_store
 
-    async def fake_stream(text, voice):
+    async def fake_stream():
         for c in (b"ab", b"cd"):
             await asyncio.sleep(0.01)
             yield c
 
-    monkeypatch.setattr(audio_store.deepgram, "speak_stream", fake_stream)
-
     async def run():
-        job = audio_store.get(audio_store.start("hello", "voice"))
+        job = audio_store.get(audio_store.start(fake_stream()))
         first, second = await asyncio.gather(_collect(job.stream()), _collect(job.stream()))
         return first, second, job
 
@@ -132,3 +130,39 @@ def test_trim_keeps_two_sentences_and_splits_run_together_replies():
     assert trim(run_together) == "A quick splash at the sink will do, love. Then my tea."
     assert trim("No thank you! I'm fine.") == "No thank you! I'm fine."
     assert trim("  Well, I suppose so  ") == "Well, I suppose so"
+
+
+def _deepgram_fake(monkeypatch):
+    from app.providers import tts
+
+    async def fake(text, voice):
+        yield b"deepgram"
+
+    monkeypatch.setattr(tts.deepgram, "speak_stream", fake)
+    return tts
+
+
+def test_cartesia_failure_falls_back_to_deepgram(monkeypatch):
+    from pydantic import SecretStr
+
+    from app.providers.http import ProviderError
+
+    tts = _deepgram_fake(monkeypatch)
+
+    async def broken(text):
+        raise ProviderError("cartesia-tts returned 402")
+        yield b""
+
+    monkeypatch.setattr(tts.cartesia, "speak_stream", broken)
+    s = get_settings()
+    monkeypatch.setattr(s, "tts_provider", "cartesia")
+    monkeypatch.setattr(s, "cartesia_api_key", SecretStr("x"))
+    monkeypatch.setattr(s, "cartesia_voice_id", "voice")
+    assert asyncio.run(_collect(tts.margaret_stream("hi"))) == b"deepgram"
+
+
+def test_cartesia_without_key_uses_deepgram(monkeypatch):
+    tts = _deepgram_fake(monkeypatch)
+    monkeypatch.setattr(get_settings(), "tts_provider", "cartesia")
+    monkeypatch.setattr(get_settings(), "cartesia_api_key", None)
+    assert asyncio.run(_collect(tts.margaret_stream("hi"))) == b"deepgram"

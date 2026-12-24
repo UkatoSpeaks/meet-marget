@@ -1,25 +1,38 @@
-"""Save one Margaret line in each candidate voice so they can be compared by ear.
+"""Save Margaret lines as mp3 so voices can be compared by ear. Output goes to backend/samples/ (git-ignored).
 
-Run from backend/: uv run python -m scripts.voice_samples
-Output goes to backend/samples/ (git-ignored). Makes one TTS call per voice.
+Run from backend/:
+  uv run python -m scripts.voice_samples              # one line in each Deepgram candidate voice
+  uv run python -m scripts.voice_samples cartesia     # one line in CARTESIA_VOICE_ID at CARTESIA_SPEED
 """
 
 import asyncio
+import sys
 from pathlib import Path
 
-from app.providers import deepgram
+from app.config import get_settings
+from app.providers import cartesia, deepgram
 
-LINE = "Oh, I've already had my shower this morning, thank you, love. Now, have you seen my crossword?"
-VOICES = ["aura-2-theia-en", "flux-tegan-en", "flux-sharon-en"]
+DEEPGRAM_LINE = "Oh, I've already had my shower this morning, thank you, love. Now, have you seen my crossword?"
+CARTESIA_LINE = "Oh, hello dear. A shower? No, no... I already had one this morning."
+DEEPGRAM_VOICES = ["aura-2-theia-en", "flux-tegan-en", "flux-sharon-en"]
 OUT = Path(__file__).resolve().parent.parent / "samples"
+
+
+def save(name: str, audio: bytes) -> None:
+    path = OUT / f"{name}.mp3"
+    path.write_bytes(audio)
+    print(f"saved {path} ({len(audio) // 1024} KB)")
 
 
 async def main() -> None:
     OUT.mkdir(exist_ok=True)
-    for voice in VOICES:
-        path = OUT / f"{voice}.mp3"
-        path.write_bytes(await deepgram.speak(LINE, voice))
-        print(f"saved {path.name} ({path.stat().st_size // 1024} KB)")
+    if sys.argv[1:] == ["cartesia"]:
+        s = get_settings()
+        audio = b"".join([c async for c in cartesia.speak_stream(CARTESIA_LINE)])
+        save(f"cartesia-{s.cartesia_voice_id[:8]}-speed{s.cartesia_speed}", audio)
+        return
+    for voice in DEEPGRAM_VOICES:
+        save(voice, await deepgram.speak(DEEPGRAM_LINE, voice))
 
 
 if __name__ == "__main__":
