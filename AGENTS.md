@@ -32,12 +32,14 @@ Login, database, admin pages, RAG, LangChain or LangGraph, avatar video, open-mi
 | Turn check and Margaret | Gemini Flash-Lite |
 | Feedback report | Gemini Flash |
 | Backup LLM | Groq, GPT-OSS 120B |
-| Text-to-speech | Deepgram Aura-2 (`/v1/speak`) or Flux (`/v2/speak`), picked by the voice name: `flux-*` uses Flux. Australian female voice for Margaret, a clearly different voice for the trainer message |
+| Text-to-speech | Margaret: Deepgram (default) or Cartesia Sonic, chosen by `TTS_PROVIDER`; if Cartesia fails or runs out of credits, Deepgram. Deepgram uses Aura-2 (`/v1/speak`) or Flux (`/v2/speak`), picked by the voice name: `flux-*` uses Flux. Trainer message: always Deepgram, a clearly different voice |
 | Tests | pytest |
 
 Everything must run on free tiers or free credit (Deepgram gives $200 of credit, not a free tier). Model and voice names live in environment variables, with defaults in `config.py`. Check the provider's current docs for exact model names and API formats; do not rely on memory.
 
 Voice note: no Deepgram voice is described as elderly. The Australian female voices are `aura-2-theia-en` (Aura-2) and `flux-tegan-en`, `flux-sharon-en` (Flux). Default is `aura-2-theia-en`. Margaret's age comes from her words, not the voice. Change it with `MARGARET_VOICE` in `.env`; `uv run python -m scripts.voice_samples` saves comparison clips to `backend/samples/` (git-ignored).
+
+Cartesia: the Deepgram voices sound too young for Margaret, so Cartesia Sonic (`sonic-3.6`, `POST https://api.cartesia.ai/tts/bytes`, header `Cartesia-Version: 2026-08-14`, checked 2026-12-24) is a second provider for her voice only. Set `TTS_PROVIDER=cartesia`, `CARTESIA_API_KEY` and `CARTESIA_VOICE_ID`. `CARTESIA_SPEED` defaults to 0.9 (1.0 is normal, allowed 0.6 to 1.5). Keep `TTS_PROVIDER=deepgram` during development: the free plan has 20,000 credits a month, at 1 credit per character. Cartesia does not document its out-of-credits status code, so any Cartesia error before audio starts falls back to Deepgram. `uv run python -m scripts.voice_samples cartesia` saves a sample.
 
 ## Structure
 
@@ -59,7 +61,7 @@ meet-margaret/
       margaret.py        # builds her prompt, gets her reply
       feedback.py        # final report
       cost.py            # price table and per-session estimate
-      providers/         # deepgram.py, llm.py (Gemini, Groq fallback)
+      providers/         # deepgram.py, cartesia.py, tts.py (picks Margaret's voice provider), llm.py (Gemini, Groq fallback), http.py
       prompts/           # prompts as .md files
     tests/
       scenarios/         # scripted students as JSON
@@ -204,6 +206,18 @@ One page, three states: **start**, **conversation**, **feedback**.
 
 `cost.py` estimates each session at normal paid prices, even though we run on free tiers. Keep prices in one table, with the source link and the date checked beside each price. Some prices change soon (Gemini 3.8 Flash doubles on 1 January 2027).
 
+Prices checked so far (all checked 2026-12-24):
+
+| Service | Paid price | Source |
+|---|---|---|
+| Deepgram Nova-3 speech-to-text | $0.0043 per minute | https://deepgram.com/pricing |
+| Deepgram Aura-2 text-to-speech | $0.030 per 1,000 characters | https://deepgram.com/pricing |
+| Deepgram Flux text-to-speech | $0.045 per 1,000 characters | https://deepgram.com/pricing |
+| Cartesia Sonic text-to-speech | 1 credit per character. Pro $5/month for 100K credits ($0.050 per 1,000 characters); Startup $49/month for 1.25M ($0.039 per 1,000); overage $0.065 (Pro) or $0.045 (Startup) per 1,000. Free plan: 20K credits/month | https://cartesia.ai/pricing |
+| Gemini 3.5 Flash-Lite | $0.30 input, $2.50 output per 1M tokens | https://aistudio.google.com/docs/models/gemini-3.5-flash-lite |
+| Gemini 3.8 Flash | $0.75 input, $3.75 output per 1M tokens until 31 Dec 2026, then $1.50 and $7.50 | https://aistudio.google.com/docs/pricing |
+| Groq GPT-OSS 120B | $0.33 input, $0.71 output per 1M tokens | https://console.groq.com/docs/models |
+
 ## Tests
 
 - Unit tests for `state_rules.py` and `distress.py`. These use no network.
@@ -226,6 +240,10 @@ FALLBACK_MODEL=
 STT_MODEL=
 MARGARET_VOICE=
 TRAINER_VOICE=
+TTS_PROVIDER=
+CARTESIA_API_KEY=
+CARTESIA_VOICE_ID=
+CARTESIA_SPEED=
 ALLOWED_ORIGINS=
 ```
 
