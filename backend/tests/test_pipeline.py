@@ -1,0 +1,82 @@
+import asyncio
+import os
+
+# Fake keys so settings load without a real .env; no test here touches the network.
+os.environ.setdefault("DEEPGRAM_API_KEY", "test")
+os.environ.setdefault("GEMINI_API_KEY", "test")
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main, pipeline
+from app.config import get_settings
+from app.models import Line, Session
+from app.providers import llm
+from app.providers.http import RateLimited
+
+client = TestClient(main.app)
+
+
+def test_health():
+    assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_empty_transcript_skips_llm(monkeypatch):
+    async def boom(*_):
+        raise AssertionError("LLM must not be called for an empty transcript")
+
+    monkeypatch.setattr(pipeline.margaret, "reply", boom)
+    result = asyncio.run(pipeline.run_text_turn("   ", Session()))
+    assert result.status == "empty" and result.reply == ""
+
+
+def test_text_turn_sends_history_and_new_line(monkeypatch):
+    seen = {}
+
+    async def fake_chat(system, lines):
+        seen["lines"] = lines
+        return "I've had my shower, love.", "gemini"
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    session = Session(transcript=[Line(role="student", text="Hi, I'm Sam."), Line(role="margaret", text="Hello Sam.")])
+    result = asyncio.run(pipeline.run_text_turn("Shall we have a shower?", session))
+    assert result.reply == "I've had my shower, love."
+    assert [l.text for l in seen["lines"]][-1] == "Shall we have a shower?"
+    assert len(session.transcript) == 2  # caller's session is not mutated
+
+
+def test_gemini_429_without_groq_is_limit_reached(monkeypatch):
+    async def limited(*_):
+        raise RateLimited("gemini rate limited")
+
+    monkeypatch.setattr(llm, "_gemini", limited)
+    monkeypatch.setattr(get_settings(), "groq_api_key", None)
+    with pytest.raises(llm.LimitReached):
+        asyncio.run(llm.chat("sys", [Line(role="student", text="hi")]))
+
+
+def test_gemini_429_with_groq_falls_back(monkeypatch):
+    async def limited(*_):
+        raise RateLimited("gemini rate limited")
+
+    async def groq(*_):
+        return "Groq Margaret"
+
+    from pydantic import SecretStr
+
+    monkeypatch.setattr(llm, "_gemini", limited)
+    monkeypatch.setattr(llm, "_groq", groq)
+    monkeypatch.setattr(get_settings(), "groq_api_key", SecretStr("x"))
+    reply, provider = asyncio.run(llm.chat("sys", [Line(role="student", text="hi")]))
+    assert provider == "groq"
+
+
+def test_rejects_oversized_upload():
+    big = b"0" * (main.MAX_AUDIO_BYTES + 1)
+    r = client.post("/api/turn", files={"audio": ("a.webm", big, "audio/webm")}, data={"session": "{}"})
+    assert r.status_code == 413
+
+
+def test_rejects_bad_session():
+    r = client.post("/api/turn", files={"audio": ("a.webm", b"x", "audio/webm")}, data={"session": "not json"})
+    assert r.status_code == 422
