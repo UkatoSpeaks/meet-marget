@@ -1,0 +1,24 @@
+/**
+ * Safari only lets an <audio> element play later if it first played during a user gesture.
+ * Playing a short silent WAV on the Start click unlocks the element for the whole session.
+ */
+export function unlockAudio(el: HTMLAudioElement): void {
+  const samples = 800; // 0.1 s at 8 kHz, 8-bit mono
+  const buf = new DataView(new ArrayBuffer(44 + samples));
+  const str = (o: number, s: string) => [...s].forEach((c, i) => buf.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF");
+  buf.setUint32(4, 36 + samples, true);
+  str(8, "WAVEfmt ");
+  buf.setUint32(16, 16, true);
+  buf.setUint16(20, 1, true); // PCM
+  buf.setUint16(22, 1, true); // mono
+  buf.setUint32(24, 8000, true);
+  buf.setUint32(28, 8000, true);
+  buf.setUint16(32, 1, true);
+  buf.setUint16(34, 8, true);
+  str(36, "data");
+  buf.setUint32(40, samples, true);
+  for (let i = 0; i < samples; i++) buf.setUint8(44 + i, 128); // 8-bit silence is 128
+  el.src = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  el.play().catch(() => {});
+}

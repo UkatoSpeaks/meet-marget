@@ -1,69 +1,211 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
+import { TalkButton, type Phase } from "@/components/TalkButton";
+import { Transcript } from "@/components/Transcript";
+import { health, sendTurn, TurnError, type Line } from "@/lib/api";
+import { unlockAudio } from "@/lib/audio";
+import { micErrorMessage, MIN_RECORDING_MS, openMic, Recorder, type Recording } from "@/lib/recorder";
+
+type Server = "checking" | "waking" | "ready" | "offline";
+type Notice = { text: string; retry?: () => void };
+
+// Timing helpers live outside the component; they only ever run in event handlers.
+const now = () => performance.now();
+const since = (t: number) => Math.round(now() - t);
+const noSubscribe = () => () => {};
+const readDebug = () => new URLSearchParams(window.location.search).get("debug") === "1";
 
 export default function Home() {
+  const [screen, setScreen] = useState<"start" | "conversation">("start");
+  const [server, setServer] = useState<Server>("checking");
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [lines, setLines] = useState<Line[]>([]);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const debug = useSyncExternalStore(noSubscribe, readDebug, () => false);
+  const [lastTurn, setLastTurn] = useState<TurnDebug | null>(null);
+
+  const recorder = useRef<Recorder | null>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const releasedAt = useRef(0);
+
+  // Wake the Render server on page load; free instances can take ~a minute to start.
+  const wake = async () => {
+    for (let i = 0; i < 20; i++) {
+      if (await health()) return setServer("ready");
+      setServer("waking");
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    setServer("offline");
+  };
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- wake() only sets state after awaiting the network
+    wake();
+    return () => recorder.current?.close();
+  }, []);
+
+  const start = async () => {
+    unlockAudio(audio.current!); // must run inside the click
+    setNotice(null);
+    try {
+      recorder.current = new Recorder(await openMic());
+    } catch (err) {
+      return setNotice({ text: micErrorMessage(err) });
+    }
+    setLines([]);
+    setLastTurn(null);
+    setScreen("conversation");
+  };
+
+  const end = () => {
+    recorder.current?.close();
+    recorder.current = null;
+    audio.current?.pause();
+    setPhase("idle");
+    setNotice(null);
+    setScreen("start");
+  };
+
+  const press = () => {
+    setNotice(null);
+    recorder.current?.start(release); // auto-send at the 30 s limit
+    setPhase("listening");
+  };
+
+  const release = async () => {
+    const rec = await recorder.current?.stop();
+    if (!rec) return;
+    if (rec.ms < MIN_RECORDING_MS) {
+      setPhase("idle");
+      return setNotice({ text: "That was too short. Hold the button down the whole time you're speaking." });
+    }
+    releasedAt.current = now();
+    submit(rec);
+  };
+
+  // `lines` is read at call time, and only updated on success, so a retry never repeats the student's line.
+  const submit = async (rec: Recording) => {
+    setPhase("thinking");
+    setNotice(null);
+    const sent = now();
+    try {
+      const result = await sendTurn(rec.blob, { transcript: lines });
+      const roundTrip = since(sent);
+      if (result.status === "empty") {
+        setPhase("idle");
+        return setNotice({ text: "I didn't catch that. Hold the button and try again." });
+      }
+      setLines((prev) => [
+        ...prev,
+        { role: "student", text: result.student_text },
+        { role: "margaret", text: result.reply },
+      ]);
+      const el = audio.current!;
+      el.src = `data:audio/mpeg;base64,${result.audio_b64}`;
+      el.onplaying = () =>
+        setLastTurn({
+          ...result.timings,
+          provider: result.llm_provider,
+          round_trip_ms: roundTrip,
+          to_audio_ms: since(releasedAt.current),
+        });
+      el.onended = () => setPhase("idle");
+      setPhase("speaking");
+      await el.play().catch(() => {
+        setPhase("idle");
+        setNotice({ text: "Margaret's reply couldn't play. Check your volume and read her reply above." });
+      });
+    } catch (err) {
+      setPhase("idle");
+      const e = err instanceof TurnError ? err : new TurnError("Something went wrong. Try again.");
+      setNotice({ text: e.message, retry: e.retryable ? () => submit(rec) : undefined });
+    }
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-5 py-8 text-lg text-stone-900">
+      <audio ref={audio} hidden />
+      <h1 className="text-3xl font-semibold">Meet Margaret</h1>
+
+      {screen === "start" ? (
+        <section className="flex flex-col gap-4">
+          <p>
+            Margaret Ellis is 82 and lives in an aged care home. She has mild memory loss, and today she does not want
+            a shower. Talk with her as you would on a shift.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+          <p>
+            Hold the button (or the space bar) while you speak, then let go. Margaret will answer out loud.
+          </p>
+          <p className="text-base text-stone-700">
+            Margaret is fictional. Your recordings are sent to outside AI services to be transcribed and answered, and
+            are not saved.
+          </p>
+          <ServerStatus
+            server={server}
+            onRetry={() => {
+              setServer("checking");
+              wake();
+            }}
+          />
+          <button
+            type="button"
+            onClick={start}
+            disabled={server !== "ready"}
+            className="self-start rounded-lg bg-amber-800 px-8 py-4 text-xl font-semibold text-white hover:bg-amber-900 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800 disabled:bg-stone-300 disabled:text-stone-700"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            Start
+          </button>
+        </section>
+      ) : (
+        <section className="flex flex-1 flex-col gap-6">
+          <div className="min-h-48 flex-1 overflow-y-auto rounded-lg border border-stone-300 p-4">
+            <Transcript lines={lines} />
+          </div>
+          <div className="flex flex-col items-center gap-4">
+            <TalkButton phase={phase} onPress={press} onRelease={release} />
+            <button
+              type="button"
+              onClick={end}
+              className="rounded-lg border-2 border-stone-700 px-5 py-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
+            >
+              End session
+            </button>
+          </div>
+        </section>
+      )}
+
+      {notice && (
+        <div role="alert" className="flex flex-wrap items-center gap-4 rounded-lg border-2 border-red-800 bg-red-50 p-4">
+          <p className="flex-1">{notice.text}</p>
+          {notice.retry && (
+            <button
+              type="button"
+              onClick={notice.retry}
+              className="rounded-lg bg-stone-800 px-5 py-2 text-white focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
+            >
+              Try again
+            </button>
+          )}
         </div>
-      </main>
-    </div>
+      )}
+
+      {debug && <DebugPanel last={lastTurn} />}
+    </main>
   );
+}
+
+function ServerStatus({ server, onRetry }: { server: Server; onRetry: () => void }) {
+  if (server === "ready") return null;
+  if (server === "offline")
+    return (
+      <div role="alert" className="flex items-center gap-4">
+        <p>{"The server isn't responding."}</p>
+        <button type="button" onClick={onRetry} className="underline focus-visible:outline-4 focus-visible:outline-amber-800">
+          Try again
+        </button>
+      </div>
+    );
+  return <p aria-live="polite">{server === "waking" ? "Waking the server, this can take up to a minute…" : "Connecting…"}</p>;
 }
