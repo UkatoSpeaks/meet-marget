@@ -91,3 +91,4 @@ class TurnResult(BaseModel):
     trainer_audio: str = ""  # pre-recorded mp3 path, served by the frontend
     state: State | None = None  # send back with the next turn; None when nothing changed
     timings: Timings = Field(default_factory=Timings)
+    cost: dict[str, float] = Field(default_factory=dict)  # estimated USD by service, at paid prices; debug only

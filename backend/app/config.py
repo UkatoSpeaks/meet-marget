@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     cartesia_model: str = "sonic-3.6"  # checked 2026-12-24
     cartesia_version: str = "2026-08-14"  # Cartesia-Version header, checked 2026-12-24
     cartesia_speed: float = Field(0.9, ge=0.6, le=1.5)  # 1.0 is normal; Cartesia allows 0.6-1.5
+    # Credit warnings (credits.py). Deepgram's starting credit is the base for its percentage.
+    deepgram_credit_usd: float = 200.0
+    cartesia_monthly_credits: int = 20000  # free plan
+    cartesia_low_credit_fallback: bool = True  # at 5% Cartesia credit left, Margaret moves to Deepgram
     allowed_origins: str = "http://localhost:3000"
 
     @property

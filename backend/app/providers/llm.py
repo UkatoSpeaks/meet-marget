@@ -1,6 +1,7 @@
 import asyncio
 import logging
 
+from app import cost
 from app.config import get_settings
 from app.models import Line
 from app.providers.http import ProviderError, RateLimited, post
@@ -42,9 +43,13 @@ async def _gemini(
         json=body,
     )
     try:
-        parts = r.json()["candidates"][0]["content"]["parts"]
+        data = r.json()
+        parts = data["candidates"][0]["content"]["parts"]
     except (KeyError, IndexError, ValueError):
         raise ProviderError("gemini returned no candidate") from None
+    um = data.get("usageMetadata", {})
+    # Thinking tokens are billed as output.
+    cost.record_llm(model, um.get("promptTokenCount", 0), um.get("candidatesTokenCount", 0) + um.get("thoughtsTokenCount", 0))
     text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
     if not text:
         raise ProviderError("gemini returned empty text")
@@ -73,9 +78,12 @@ async def _groq(
         },
     )
     try:
-        text = (r.json()["choices"][0]["message"]["content"] or "").strip()
+        data = r.json()
+        text = (data["choices"][0]["message"]["content"] or "").strip()
     except (KeyError, IndexError, ValueError):
         raise ProviderError("groq returned an unexpected shape") from None
+    usage = data.get("usage", {})  # completion tokens include reasoning
+    cost.record_llm(model or s.fallback_model, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
     if not text:
         raise ProviderError("groq returned empty text")
     return text

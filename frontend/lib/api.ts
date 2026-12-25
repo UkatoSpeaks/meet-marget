@@ -30,6 +30,7 @@ export type TurnResult = {
   distress_source: string;
   trainer_message: string; // fixed text, shown instead of Margaret's reply
   trainer_audio: string; // pre-recorded, served from public/, so it plays even if TTS is down
+  cost?: Record<string, number>; // estimated USD by service at paid prices; debug only
   state: State | null;
   timings: Timings;
 };
@@ -72,7 +73,29 @@ export type Report = {
   consent: Section | null;
   dignity: Section | null;
   disclaimer: string;
+  cost?: Record<string, number>;
 };
+
+export type Credit = {
+  service: "Deepgram" | "Cartesia";
+  left: number;
+  units: "USD" | "credits";
+  percent: number;
+  sessions: number;
+  source: "api" | "estimate";
+  warning: number | null;
+};
+export type CreditStatus = { checked: boolean; credits: Credit[]; cartesia_switched: boolean };
+
+/** The server's last background credit check (every 10 minutes). Debug only. */
+export async function getCredits(): Promise<CreditStatus | null> {
+  try {
+    const r = await fetch(`${API}/api/credits`, { cache: "no-store" });
+    return r.ok ? r.json() : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function getFeedback(session: Session): Promise<Report> {
   let r: Response;

@@ -2,7 +2,8 @@ import logging
 import random
 import time
 
-from app import audio_store, distress, margaret, state_rules, turn_check
+from app import audio_store, cost, credits, distress, margaret, state_rules, turn_check
+from app.config import get_settings
 from app.models import MAX_FACTS, Line, Session, State, Timings, TurnResult
 from app.providers import deepgram, tts
 
@@ -114,6 +115,7 @@ async def _after_check(text, session, words, turn, check, late, check_ms) -> Tur
 
 async def run_turn(audio: bytes, content_type: str, session: Session) -> TurnResult:
     start = time.perf_counter()
+    uses = cost.start()
     t = time.perf_counter()
     text, words = await deepgram.transcribe(audio, content_type)
     stt_ms = _ms(t)
@@ -122,6 +124,10 @@ async def run_turn(audio: bytes, content_type: str, session: Session) -> TurnRes
     result.timings.stt_ms = stt_ms
     if result.status == "ok":
         # Start TTS now so audio is already flowing when the browser asks for it.
+        provider = tts.provider_now()
         result.audio_id = audio_store.start(tts.margaret_stream(result.reply))
+        uses.append(cost.tts_use(len(result.reply), cost.tts_price_key(provider, get_settings().margaret_voice)))
+    result.cost = cost.summarise(uses)
+    credits.add_deepgram(cost.deepgram_usd(result.cost))
     result.timings.total_ms = _ms(start)
     return result

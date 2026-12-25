@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 
+from app import cost
 from app.config import get_settings
 from app.providers.http import ProviderError, post, stream_post
 
@@ -21,9 +22,11 @@ async def transcribe(audio: bytes, content_type: str) -> tuple[str, list[dict]]:
         content=audio,
     )
     try:
-        alt = r.json()["results"]["channels"][0]["alternatives"][0]
+        data = r.json()
+        alt = data["results"]["channels"][0]["alternatives"][0]
     except (KeyError, IndexError, ValueError):
         raise ProviderError("deepgram-stt returned an unexpected shape") from None
+    cost.record_stt(data.get("metadata", {}).get("duration", 0.0))
     return alt.get("transcript", "").strip(), alt.get("words", [])
 
 

@@ -47,6 +47,7 @@ class Report(BaseModel):
     dignity: Section | None = None
     disclaimer: str = DISCLAIMER
     provider: str = ""  # debug only
+    cost: dict[str, float] = {}  # estimated USD by service; debug only
 
 
 class _ModelReport(BaseModel):

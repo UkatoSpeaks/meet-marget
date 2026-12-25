@@ -1,4 +1,4 @@
-import type { State, Timings } from "@/lib/api";
+import type { CreditStatus, State, Timings } from "@/lib/api";
 
 export type TurnDebug = Timings & {
   provider: string;
@@ -13,7 +13,18 @@ export type TurnDebug = Timings & {
 };
 
 /** Shown only with ?debug=1. Times from release are what the student feels; "first audio" is the 3 s target. */
-export function DebugPanel({ last, state }: { last: TurnDebug | null; state: State | null }) {
+type Props = {
+  last: TurnDebug | null;
+  state: State | null;
+  cost: Record<string, number>;
+  credits: CreditStatus | null;
+};
+
+const usd = (n: number) => "$" + n.toFixed(4);
+
+export function DebugPanel({ last, state, cost, credits }: Props) {
+  const costRows = Object.entries(cost);
+  const total = costRows.reduce((sum, [, v]) => sum + v, 0);
   const rows: [string, number | string][] = last
     ? [
         ["Labels", last.labels],
@@ -44,6 +55,36 @@ export function DebugPanel({ last, state }: { last: TurnDebug | null; state: Sta
         </dl>
       ) : (
         <p>No turns yet.</p>
+      )}
+      {costRows.length > 0 && (
+        <>
+          <h3 className="mt-3 font-semibold">Session cost (estimate, paid prices)</h3>
+          <dl className="grid grid-cols-2 gap-1">
+            {costRows.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt>{k}</dt>
+                <dd className="text-right">{usd(v)}</dd>
+              </div>
+            ))}
+            <dt className="font-semibold">Total</dt>
+            <dd className="text-right font-semibold">{usd(total)}</dd>
+          </dl>
+        </>
+      )}
+      {credits?.checked && (
+        <>
+          <h3 className="mt-3 font-semibold">Credit left (checked every 10 min)</h3>
+          <ul>
+            {credits.credits.map((c) => (
+              <li key={c.service}>
+                {c.service}: {c.units === "USD" ? "$" + c.left.toFixed(2) : Math.round(c.left) + " credits"} ({c.percent}%),
+                about {c.sessions} sessions{c.source === "estimate" ? ", estimate" : ""}
+                {c.warning !== null && <strong> – at or below {c.warning}%</strong>}
+              </li>
+            ))}
+          </ul>
+          {credits.cartesia_switched && <p>Cartesia is low: Margaret is using Deepgram (unless switched off).</p>}
+        </>
       )}
       {state && state.facts.length > 0 && (
         <>

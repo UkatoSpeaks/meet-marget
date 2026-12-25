@@ -11,7 +11,7 @@ Give feedback in three sections.
 For each section give:
 - rating: "Strong", "Developing" or "Needs work". Use "Not enough to judge" if the conversation gave no real evidence for this section. Do not invent evidence.
 - done_well: one sentence, at most 30 words, on one thing the student really did well in this section. Use "" if there was nothing. Never invent or stretch praise.
-- try_next: one sentence, at most 30 words, on one specific thing to try next time. If the rating is "Strong", name one specific skill the student did not show in this chat (for example checking how she slept, explaining what the shower would involve step by step, or asking how she would like to be helped). Never "keep doing this" or "continue" advice.
+- try_next: one sentence, at most 30 words, on one specific thing to try next time. If the rating is "Strong", name one specific, practical skill that fits what happened in this particular conversation and that the student did not show in it. Work it out from this transcript: look at what Margaret said and what the student left out, rather than reaching for a general tip. Never "keep doing this" or "continue" advice.
 - quote: a few of the student's own words, copied exactly from one Student line, that directly support one of your two points. At most 15 words. Use "" if no line fits. Never quote Margaret.
 - quote_for: "done_well" or "try_next", whichever point the quote supports. Use "" when quote is "".
 

@@ -8,12 +8,14 @@ import { TrainerMessage, trainerButton } from "@/components/TrainerMessage";
 import { Transcript } from "@/components/Transcript";
 import {
   audioUrl,
+  getCredits,
   getFeedback,
   health,
   OPENING_AUDIO,
   OPENING_LINE,
   sendTurn,
   TurnError,
+  type CreditStatus,
   type Line,
   type Report,
   type State,
@@ -47,6 +49,16 @@ export default function Home() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const debug = useSyncExternalStore(noSubscribe, readDebug, () => false);
   const [lastTurn, setLastTurn] = useState<TurnDebug | null>(null);
+  const [sessionCost, setSessionCost] = useState<Record<string, number>>({});
+  const [credits, setCredits] = useState<CreditStatus | null>(null);
+  const addCost = (c?: Record<string, number>) => {
+    if (!c) return;
+    setSessionCost((prev) => {
+      const total = { ...prev };
+      for (const [k, v] of Object.entries(c)) total[k] = (total[k] ?? 0) + v;
+      return total;
+    });
+  };
 
   const recorder = useRef<Recorder | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -61,6 +73,10 @@ export default function Home() {
     }
     setServer("offline");
   };
+
+  useEffect(() => {
+    if (debug) getCredits().then(setCredits); // the server's cached check; never triggers a new one
+  }, [debug]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- wake() only sets state after awaiting the network
@@ -80,6 +96,7 @@ export default function Home() {
     setPause(null);
     setState(null);
     setLastTurn(null);
+    setSessionCost({});
     setScreen("conversation");
     speak(OPENING_AUDIO).catch(() => {
       setPhase("idle");
@@ -125,7 +142,10 @@ export default function Home() {
     setNotice(null);
     setReport(null);
     try {
-      setReport(await getFeedback({ ...state, transcript: lines }));
+      const r = await getFeedback({ ...state, transcript: lines });
+      addCost(r.cost);
+      setReport(r);
+      if (debug) getCredits().then(setCredits);
     } catch (err) {
       const e = err instanceof TurnError ? err : new TurnError("Something went wrong writing your feedback.");
       setNotice({ text: e.message, retry: loadFeedback });
@@ -166,6 +186,7 @@ export default function Home() {
     setNotice(null);
     try {
       const result = await sendTurn(rec.blob, { ...state, transcript: lines });
+      addCost(result.cost);
       if (result.status === "empty") {
         setPhase("idle");
         return setNotice({ text: "I didn't catch that. Hold the button and try again." });
@@ -326,7 +347,7 @@ export default function Home() {
         </div>
       )}
 
-      {debug && <DebugPanel last={lastTurn} state={state} />}
+      {debug && <DebugPanel last={lastTurn} state={state} cost={sessionCost} credits={credits} />}
     </main>
   );
 }

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -6,7 +7,7 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import audio_store, feedback, pipeline
+from app import audio_store, cost, credits, feedback, pipeline
 from app.config import get_settings
 from app.models import MAX_TURNS, Session, TurnResult
 from app.providers import http
@@ -21,7 +22,9 @@ MAX_AUDIO_BYTES = 2 * 1024 * 1024  # 30 s of Opus or AAC is ~0.5 MB
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     http.client()  # one keep-alive client for every provider, created once at startup
+    checker = asyncio.create_task(credits.run_forever())  # every 10 minutes, never on a turn
     yield
+    checker.cancel()
     await http.close()
 
 
@@ -70,6 +73,7 @@ async def turn(audio: UploadFile = File(...), session: str = Form(...)) -> TurnR
 
 @app.post("/api/feedback", response_model=feedback.Report)
 async def feedback_route(session: Session) -> feedback.Report:
+    uses = cost.start()
     try:
         result = await feedback.report(session)
     except RateLimited as e:
@@ -78,8 +82,15 @@ async def feedback_route(session: Session) -> feedback.Report:
     except ProviderError as e:
         log.warning("feedback failed: %s", e)
         raise HTTPException(502, "provider_error") from None
+    result.cost = cost.summarise(uses)
     log.info("feedback via %s", result.provider or "- (too short)")
     return result
+
+
+@app.get("/api/credits", response_model=credits.Status)
+async def credit_status() -> credits.Status:
+    """The last background check, for ?debug=1. Never triggers a check itself."""
+    return credits.status
 
 
 @app.get("/api/audio/{audio_id}")

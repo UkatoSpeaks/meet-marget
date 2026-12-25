@@ -63,6 +63,7 @@ meet-margaret/
       margaret.py        # builds her prompt, gets her reply
       feedback.py        # final report
       cost.py            # price table and per-session estimate
+      credits.py         # Deepgram and Cartesia credit checks and warnings
       providers/         # deepgram.py, cartesia.py, tts.py (picks Margaret's voice provider), llm.py (Gemini, Groq fallback), http.py
       prompts/           # prompts as .md files
     tests/
@@ -218,7 +219,7 @@ One page, three states: **start**, **conversation**, **feedback**.
 - Start: who Margaret is, how to use the button, a note that everything is fictional and that recordings are sent to outside AI services, and the Start button.
 - Conversation: simple illustration of Margaret, hold-to-talk button, live transcript, End session button. Show clear listening, thinking and speaking states.
 - Feedback: the report and Try again.
-- Do not show trust or agitation to the student during the session. A debug panel, behind `?debug=1`, shows labels, trust, agitation, facts, words per minute, delay per step (including the turn check) (including release to text, release to first audio and total) and cost.
+- Do not show trust or agitation to the student during the session. A debug panel, behind `?debug=1`, shows labels, trust, agitation, facts, words per minute, delay per step (including the turn check), session cost by service and credit left (including release to text, release to first audio and total) and cost.
 - Hold-to-talk must work with mouse, touch and keyboard (space bar). Large text, good contrast, visible focus.
 - Handle a denied microphone, a waking server and a failed turn with a plain message and a retry. A failed turn must not lose the session.
 - Unlock audio playback on the Start click. Support the recording formats of Chrome and Safari.
@@ -247,6 +248,20 @@ Prices checked so far (all checked 2026-12-24):
 | Gemini 3.8 Flash | $0.75 input, $3.75 output per 1M tokens until 31 Dec 2026, then $1.50 and $7.50 | https://aistudio.google.com/docs/pricing |
 | Groq GPT-OSS 120B | $0.33 input, $0.71 output per 1M tokens | https://console.groq.com/docs/models |
 
+How it is built:
+
+- Providers record what they really used into a per-request list: Gemini's `usageMetadata` (thinking tokens count as output), Groq's `usage`, and Deepgram's audio `duration`. Text-to-speech is priced from the reply's length and the provider that will speak it; Cartesia uses the Pro plan rate. Prerecorded lines cost nothing.
+- Each turn and each report returns `cost` (USD by service). The browser adds these up for the session and shows them, with a total, in `?debug=1`.
+
+## Credit warnings
+
+- `credits.py` checks Deepgram and Cartesia credit in a background task every 10 minutes, never on a turn. `GET /api/credits` returns the last check and never starts a new one. The amounts are shown only in `?debug=1` and the backend log.
+- Deepgram: the real balance if the key has the `billing:read` scope. Our key does not (403, checked 2026-12-25), so it is $`DEEPGRAM_CREDIT_USD` (default 200) minus our own counted spend, labelled "estimate".
+- Cartesia: its credit API needs an admin key, so it is always `CARTESIA_MONTHLY_CREDITS` (default 20,000) minus the characters we sent, labelled "estimate".
+- Our own counts reset when the server restarts, so they lean optimistic.
+- Shown for each: amount left, percent, and about how many typical sessions (10 turns) that covers.
+- Warnings are logged once each at 50%, 20% and 5%. At 5% Cartesia credit left, Margaret's voice switches to Deepgram unless `CARTESIA_LOW_CREDIT_FALLBACK=false`.
+
 ## Tests
 
 - Unit tests for `state_rules.py` and `distress.py`. These use no network.
@@ -274,6 +289,9 @@ TTS_PROVIDER=
 CARTESIA_API_KEY=
 CARTESIA_VOICE_ID=
 CARTESIA_SPEED=
+DEEPGRAM_CREDIT_USD=
+CARTESIA_MONTHLY_CREDITS=
+CARTESIA_LOW_CREDIT_FALLBACK=
 ALLOWED_ORIGINS=
 ```
 
