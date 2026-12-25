@@ -24,6 +24,7 @@ class State(BaseModel):
     facts: list[str] = Field(default_factory=list, max_length=MAX_FACTS)
     # Student turn of her last memory slip, 0 if none yet.
     last_slip_turn: int = 0
+    reasons_shared: int = 0  # how many of her private reasons she has been allowed to tell, in order
 
     # The browser is untrusted: clamp numbers rather than reject a session over them.
     @field_validator("trust", "agitation", mode="before")
@@ -35,6 +36,11 @@ class State(BaseModel):
     @classmethod
     def clamp_turn(cls, v: int) -> int:
         return max(0, min(MAX_TURNS, int(v)))
+
+    @field_validator("reasons_shared", mode="before")
+    @classmethod
+    def clamp_reasons(cls, v: int) -> int:
+        return max(0, min(3, int(v)))
 
     @field_validator("label_counts")
     @classmethod
@@ -69,7 +75,7 @@ class TurnResult(BaseModel):
     llm_provider: str = ""
     labels: list[str] = Field(default_factory=list)  # debug panel only
     check_ok: bool = True  # False when the turn check failed and the turn ran unlabelled
-    memory_slip: str = ""  # "", "day", "time" or "repeat"; debug panel only
+    memory_slip: str = ""  # "", "day", "time" or "word"; debug panel only
     words_per_minute: float | None = None
     state: State | None = None  # send back with the next turn; None when nothing changed
     timings: Timings = Field(default_factory=Timings)

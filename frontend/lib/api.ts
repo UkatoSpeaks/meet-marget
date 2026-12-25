@@ -8,6 +8,7 @@ export type State = {
   label_counts: Record<string, number>;
   facts: string[];
   last_slip_turn: number;
+  reasons_shared: number;
 };
 // Before the first turn there is no state yet: the server starts from its own defaults.
 export type Session = Partial<State> & { transcript: Line[] };

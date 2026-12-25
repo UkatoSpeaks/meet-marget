@@ -40,7 +40,7 @@ def test_empty_transcript_skips_llm(monkeypatch):
 def test_text_turn_sends_history_and_new_line(monkeypatch):
     seen = {}
 
-    async def fake_chat(system, lines, json_mode=False):
+    async def fake_chat(system, lines, json_mode=False, **_):
         if json_mode:
             return NO_LABELS, "gemini"
         seen["lines"] = lines
@@ -218,12 +218,13 @@ def test_memory_slips_never_early_then_at_most_once_in_five():
     assert slip_allowed(4, 0)
     assert not any(slip_allowed(t, 4) for t in (5, 6, 7, 8))
     assert slip_allowed(9, 4)
+    assert slip_allowed(9, 4, agitation=60) and not slip_allowed(9, 4, agitation=61)  # never when upset
 
 
 def test_pipeline_records_slip_and_tells_the_prompt(monkeypatch):
     seen = {}
 
-    async def fake_chat(system, lines, json_mode=False):
+    async def fake_chat(system, lines, json_mode=False, **_):
         if json_mode:
             return NO_LABELS, "gemini"
         seen["system"] = system
@@ -233,7 +234,7 @@ def test_pipeline_records_slip_and_tells_the_prompt(monkeypatch):
     monkeypatch.setattr(pipeline.random, "random", lambda: 0.0)  # always slip when allowed
     session = Session(transcript=[Line(role="student", text="hi"), Line(role="margaret", text="hello")] * 3)
     result = asyncio.run(pipeline.run_text_turn("How are you?", session))
-    assert result.memory_slip in {"day", "time", "repeat"} and result.state.last_slip_turn == 4
+    assert result.memory_slip in {"day", "time", "word"} and result.state.last_slip_turn == 4
     assert "memory slip" in seen["system"] and "name" in seen["system"]
 
     session.last_slip_turn = 4
@@ -283,7 +284,7 @@ def _fake_llm(monkeypatch, check_reply, seen):
     """check_reply: the turn check's raw JSON, or an Exception to raise."""
     from app.providers.http import ProviderError
 
-    async def fake_chat(system, lines, json_mode=False):
+    async def fake_chat(system, lines, json_mode=False, **_):
         if json_mode:
             seen["checks"] = seen.get("checks", 0) + 1
             if isinstance(check_reply, Exception):
@@ -305,7 +306,7 @@ def test_labels_move_state_and_facts_are_added(monkeypatch):
     )
     r = asyncio.run(pipeline.run_text_turn("Hi Margaret, I'm Priya. How are you?", Session()))
     assert r.labels == ["introduced_self", "asked_open_question"]
-    assert (r.state.trust, r.state.agitation) == (53, 12)
+    assert (r.state.trust, r.state.agitation) == (50, 12)  # +13 capped at +10
     assert r.state.facts == ["The care worker's name is Priya."]
     assert "Priya" in seen["system"]  # facts reach her prompt
 
@@ -329,27 +330,76 @@ def test_bad_turn_check_json_carries_on(monkeypatch):
 
 
 def test_locked_reasons_never_reach_the_prompt():
-    from app.margaret import REASONS, turn_note
+    from app.margaret import PROMPT, REASONS, turn_note
     from app.models import State
 
-    for trust, unlocked in [(44, 0), (45, 1), (54, 1), (55, 2), (65, 3)]:
-        note = turn_note(1, None, State(trust=trust, agitation=20))
-        assert [r for _, r in REASONS if r in note] == [r for _, r in REASONS[:unlocked]], trust
-    assert not any(r in turn_note(1, None, State(trust=70, agitation=90)) for _, r in REASONS)
-    from app.margaret import PROMPT
+    texts = [r for _, r in REASONS]
+    # Nothing told and nothing new: no reason text at all, whatever the trust.
+    assert not any(r in turn_note(1, None, State(trust=100)) for r in texts)
+    # One told, a second offered: exactly those two, never the third.
+    note = turn_note(1, None, State(trust=70, reasons_shared=2), new_reason=True)
+    assert texts[0] in note and texts[1] in note and texts[2] not in note
     assert not any(w in PROMPT.lower() for w in ("cold", "slipped", "embarrass"))
+
+
+def test_new_reason_needs_trust_and_an_invitation_and_comes_one_at_a_time():
+    from app.margaret import offers_new_reason
+    from app.models import State
+
+    ask = ["asked_open_question"]
+    assert not offers_new_reason(State(trust=54), ask)  # first unlocks at 55
+    assert offers_new_reason(State(trust=55), ask)
+    assert offers_new_reason(State(trust=55), ["acknowledged_feeling"])
+    assert not offers_new_reason(State(trust=90), ["offered_choice"])  # not invited
+    assert not offers_new_reason(State(trust=60, reasons_shared=1), ask)  # second needs 65
+    assert offers_new_reason(State(trust=75, reasons_shared=2), ask)
+    assert not offers_new_reason(State(trust=75, reasons_shared=3), ask)
+    assert not offers_new_reason(State(trust=90, agitation=85), ask)  # wants them gone
+
+
+def test_pipeline_gives_at_most_one_new_reason_per_turn(monkeypatch):
+    seen = {}
+    _fake_llm(monkeypatch, '{"labels": ["acknowledged_feeling"], "new_facts": []}', seen)
+    from app.margaret import REASONS
+
+    r = asyncio.run(pipeline.run_text_turn("That sounds hard. What worries you?", Session(trust=90)))
+    assert r.state.reasons_shared == 1
+    assert REASONS[0][1] in seen["system"] and REASONS[1][1] not in seen["system"]
 
 
 def test_mood_follows_behaviour_table():
     from app.margaret import mood
     from app.models import State
 
+    consent = {"asked_consent": 1}
     assert "leave" in mood(State(trust=15))
     assert "leave" in mood(State(trust=60, agitation=85))
     assert "guarded" in mood(State(trust=40))
     assert "warming" in mood(State(trust=60, agitation=20))
-    assert "not asked your permission" in mood(State(trust=75, agitation=20))
-    assert "may agree" in mood(State(trust=75, agitation=20, label_counts={"asked_consent": 1}))
+    assert "may agree" not in mood(State(trust=80, agitation=20, label_counts=consent))  # must be above 80
+    assert "may agree" not in mood(State(trust=90, agitation=40, label_counts=consent))  # must be calm
+    assert "not asked your permission" in mood(State(trust=90, agitation=20))
+    assert "may agree" in mood(State(trust=81, agitation=39, label_counts=consent))
+    for s in (State(trust=60), State(trust=90), State(trust=90, agitation=45, label_counts=consent)):
+        assert "Do not accept or suggest any kind of wash" in mood(s)
+
+
+def test_already_had_one_at_most_twice():
+    from app.margaret import already_said, turn_note
+
+    said = [Line(role="margaret", text="I already had one this morning."), Line(role="student", text="ok")]
+    assert already_said(said) == 1
+    assert "Do not say that again" not in turn_note(2, None, times_said=1)
+    assert already_said(said * 2 + [Line(role="margaret", text="I had a shower this morning, love.")]) == 3
+    assert "Do not say that again" in turn_note(4, None, times_said=2)
+
+
+def test_slip_note_describes_rather_than_scripts():
+    from app.margaret import SLIPS, turn_note
+
+    assert set(SLIPS) == {"day", "time", "word"}
+    note = turn_note(5, "word")
+    assert "First answer what they said" in note and '"' not in SLIPS["word"]
 
 
 def test_out_of_character_refusals_become_puzzled_margaret():
@@ -378,3 +428,18 @@ def test_turn_check_handles_a_long_conversation(monkeypatch):
     long_session = Session(transcript=[Line(role="student", text="x" * 900), Line(role="margaret", text="y" * 900)] * 5)
     r = asyncio.run(pipeline.run_text_turn("Hello", long_session))
     assert r.check_ok
+
+
+def test_turn_check_hedges_at_1s_with_its_own_groq_model(monkeypatch):
+    from app import turn_check
+
+    seen = {}
+
+    async def fake_chat(system, lines, json_mode=False, **kw):
+        seen.update(kw)
+        return NO_LABELS, "gemini"
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    asyncio.run(turn_check.check([], [], "hi"))
+    assert seen == {"hedge_seconds": 1.0, "groq_model": "openai/gpt-oss-20b"}
+    assert llm.GEMINI_HEDGE_SECONDS == 1.5  # Margaret's reply

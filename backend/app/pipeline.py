@@ -36,15 +36,22 @@ async def run_text_turn(text: str, session: Session, words: list[dict] | None = 
         label_counts=counts,
         facts=(session.facts + new_facts)[-MAX_FACTS:],
         last_slip_turn=session.last_slip_turn,
+        reasons_shared=session.reasons_shared,
     )
+    new_reason = margaret.offers_new_reason(state, labels)
+    if new_reason:
+        # shortcut: counts the reason as told once offered; check her reply if she often holds it back.
+        state.reasons_shared += 1
 
     slip = ""
-    if margaret.slip_allowed(turn, session.last_slip_turn) and random.random() < margaret.SLIP_CHANCE:
+    if margaret.slip_allowed(turn, session.last_slip_turn, state.agitation) and random.random() < margaret.SLIP_CHANCE:
         slip = random.choice(list(margaret.SLIPS))
         state.last_slip_turn = turn
     t = time.perf_counter()
     reply, provider = await margaret.reply(
-        [*session.transcript, Line(role="student", text=text)], margaret.turn_note(turn, slip or None, state)
+        [*session.transcript, Line(role="student", text=text)], margaret.turn_note(
+            turn, slip or None, state, new_reason, margaret.already_said(session.transcript)
+        ),
     )
     return TurnResult(
         status="ok",
