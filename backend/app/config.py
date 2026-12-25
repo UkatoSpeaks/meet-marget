@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     fast_model: str = "gemini-3.5-flash-lite"
     feedback_model: str = "gemini-3.8-flash"
     fallback_model: str = "openai/gpt-oss-120b"
+    check_fallback_model: str = "openai/gpt-oss-20b"  # turn check on Groq: its own daily limit
     stt_model: str = "nova-3"
     margaret_voice: str = "aura-2-theia-en"
     trainer_voice: str = "aura-2-hyperion-en"  # always Deepgram

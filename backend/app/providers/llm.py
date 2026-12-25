@@ -45,7 +45,7 @@ async def _gemini(system: str, lines: list[Line], model: str, json_mode: bool = 
     return text
 
 
-async def _groq(system: str, lines: list[Line], json_mode: bool = False) -> str:
+async def _groq(system: str, lines: list[Line], json_mode: bool = False, model: str | None = None) -> str:
     s = get_settings()
     assert s.groq_api_key is not None
     messages = [{"role": "system", "content": system}] + [
@@ -56,7 +56,7 @@ async def _groq(system: str, lines: list[Line], json_mode: bool = False) -> str:
         GROQ,
         headers={"Authorization": f"Bearer {s.groq_api_key.get_secret_value()}"},
         json={
-            "model": s.fallback_model,
+            "model": model or s.fallback_model,
             "messages": messages,
             "reasoning_effort": "low",
             "include_reasoning": False,
@@ -73,16 +73,23 @@ async def _groq(system: str, lines: list[Line], json_mode: bool = False) -> str:
     return text
 
 
-GEMINI_HEDGE_SECONDS = 2.5
+GEMINI_HEDGE_SECONDS = 1.5  # Margaret's reply; callers can pass their own
 
 
-async def chat(system: str, lines: list[Line], json_mode: bool = False) -> tuple[str, str]:
+async def chat(
+    system: str,
+    lines: list[Line],
+    json_mode: bool = False,
+    hedge_seconds: float | None = None,
+    groq_model: str | None = None,
+) -> tuple[str, str]:
     """Returns (reply, provider). Gemini first; Groq only if its key is set.
 
-    With Groq available, a Gemini call still running at 2.5 s gets Groq started alongside it
+    With Groq available, a Gemini call still running after hedge_seconds gets Groq started alongside it
     rather than abandoned: whichever valid reply lands first wins and the other is cancelled.
     A Gemini error starts Groq at once. Without Groq, Gemini gets its full timeout.
-    json_mode asks both for a JSON object; the caller still validates it.
+    json_mode asks both for a JSON object; the caller still validates it. groq_model overrides
+    FALLBACK_MODEL, so a second Groq model can have its own daily limit.
     """
     s = get_settings()
     gemini = asyncio.create_task(_gemini(system, lines, s.fast_model, json_mode))
@@ -93,14 +100,15 @@ async def chat(system: str, lines: list[Line], json_mode: bool = False) -> tuple
             raise LimitReached("gemini rate limited, no fallback configured") from None
 
     names = {gemini: "gemini"}
-    done, pending = await asyncio.wait({gemini}, timeout=GEMINI_HEDGE_SECONDS)
+    hedge = GEMINI_HEDGE_SECONDS if hedge_seconds is None else hedge_seconds
+    done, pending = await asyncio.wait({gemini}, timeout=hedge)
     if done:
         if gemini.exception() is None:
             return gemini.result(), "gemini"
         log.warning("gemini failed (%s), using groq", gemini.exception())
     else:
-        log.warning("gemini slower than %.1fs, starting groq alongside", GEMINI_HEDGE_SECONDS)
-    groq = asyncio.create_task(_groq(system, lines, json_mode))
+        log.warning("gemini slower than %.1fs, starting groq alongside", hedge)
+    groq = asyncio.create_task(_groq(system, lines, json_mode, groq_model))
     names[groq] = "groq"
     pending.add(groq)
 

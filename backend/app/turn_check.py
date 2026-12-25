@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from app.config import get_settings
 from app.models import MAX_FACT_CHARS, Line
 from app.providers import llm
 from app.providers.http import ProviderError, RateLimited
@@ -14,6 +15,8 @@ from app.state_rules import LABELS
 log = logging.getLogger(__name__)
 
 PROMPT = (Path(__file__).parent / "prompts" / "turn_check.md").read_text()
+# The check sits in front of Margaret's reply, so it gets a shorter wait before Groq joins in.
+HEDGE_SECONDS = 1.0
 
 
 class TurnCheck(BaseModel):
@@ -48,7 +51,10 @@ async def check(transcript: list[Line], facts: list[str], latest: str) -> tuple[
     request = [_request(transcript, facts, latest)]
     for attempt in (1, 2):
         try:
-            raw, provider = await llm.chat(PROMPT, request, json_mode=True)
+            raw, provider = await llm.chat(
+                PROMPT, request, json_mode=True, hedge_seconds=HEDGE_SECONDS,
+                groq_model=get_settings().check_fallback_model,
+            )
             return TurnCheck.model_validate(json.loads(raw)), provider
         except RateLimited as e:
             log.warning("turn check rate limited: %s", e)
