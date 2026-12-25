@@ -1,7 +1,7 @@
 import random
 import time
 
-from app import audio_store, margaret, state_rules, turn_check
+from app import audio_store, distress, margaret, state_rules, turn_check
 from app.models import MAX_FACTS, Line, Session, State, Timings, TurnResult
 from app.providers import deepgram, tts
 
@@ -24,6 +24,28 @@ async def run_text_turn(text: str, session: Session, words: list[dict] | None = 
     t = time.perf_counter()
     check, _ = await turn_check.check(session.transcript, session.facts, text)
     check_ms = _ms(t)
+
+    # The phrase list is instant code, so it adds nothing to the turn check's time.
+    phrase, danger = distress.phrase_hit(text), distress.danger_hit(text)
+    danger = danger or bool(check and check.danger)
+    level = distress.combine(check.distress if check else None, phrase, danger)
+    if level != "none":
+        # Stop here: no Margaret, no state change, and the student's line stays out of her transcript.
+        key = distress.message_key(level, danger)
+        llm_hit = bool(check and (check.distress != "none" or check.danger))
+        source = "both" if llm_hit and (phrase or danger) else "llm" if llm_hit else "phrases"
+        return TurnResult(
+            status="distress",
+            student_text=text,
+            labels=check.labels if check else [],
+            check_ok=check is not None,
+            distress=level,
+            distress_source=source if check else f"{source}, check failed",
+            trainer_message=distress.MESSAGES[key],
+            trainer_audio=distress.AUDIO[key],
+            timings=Timings(check_ms=check_ms),
+        )
+
     labels = check.labels if check else []  # a failed check means no labels, never a stopped turn
     wpm = state_rules.words_per_minute(words or [])
     trust, agitation, counts = state_rules.apply(

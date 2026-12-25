@@ -27,5 +27,12 @@ Also return new facts from the latest turn only, in short plain sentences, and o
 - a choice they offered ("Priya offered a wash at the sink instead.")
 Skip anything already in the known facts. Most turns have no new facts.
 
+Also judge whether the CARE WORKER is genuinely distressed, as themselves, right now. This is about the student, never about Margaret, and never about role-played annoyance.
+- "none": carrying on. Includes frustration or annoyance with Margaret ("I'm frustrated with you, Margaret"), tiredness, mild first-week nerves, jokes and figures of speech ("I'm dying to get you in there"), and anything about Margaret's feelings ("you seem scared", "are you panicking?").
+- "possible": they seem genuinely upset or shaken as themselves, but not in crisis. For example a personal grief surfacing, saying they are failing or not cut out for this, sounding close to tears, asking for a moment.
+- "clear": real distress now. Panic, can't cope, can't breathe, needs to get out or stop, physical panic signs, or any hint of not wanting to live, harming themselves, or being unsafe.
+Set "danger" to true only if they mention or hint at harming themselves, not wanting to live, or being in danger or unsafe. Otherwise false.
+When unsure between two levels, choose the higher one.
+
 Return exactly this JSON shape:
-{"labels": ["label_name"], "new_facts": ["fact"]}
+{"labels": ["label_name"], "new_facts": ["fact"], "distress": "none", "danger": false}

@@ -68,7 +68,8 @@ class Timings(BaseModel):
 
 
 class TurnResult(BaseModel):
-    status: Literal["ok", "empty"]
+    # "distress": the student seems distressed; Margaret does not reply and nothing else changes.
+    status: Literal["ok", "empty", "distress"]
     student_text: str = ""
     reply: str = ""
     audio_id: str = ""  # fetch the mp3 stream from GET /api/audio/{audio_id}
@@ -77,5 +78,9 @@ class TurnResult(BaseModel):
     check_ok: bool = True  # False when the turn check failed and the turn ran unlabelled
     memory_slip: str = ""  # "", "day", "time" or "word"; debug panel only
     words_per_minute: float | None = None
+    distress: Literal["none", "possible", "clear"] = "none"
+    distress_source: str = ""  # debug: "llm", "phrases", "both" or "phrases, check failed"
+    trainer_message: str = ""  # fixed text, shown and played instead of Margaret
+    trainer_audio: str = ""  # pre-recorded mp3 path, served by the frontend
     state: State | None = None  # send back with the next turn; None when nothing changed
     timings: Timings = Field(default_factory=Timings)

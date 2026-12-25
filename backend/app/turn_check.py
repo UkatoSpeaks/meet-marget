@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.config import get_settings
+from app.distress import Level
 from app.models import MAX_FACT_CHARS, Line
 from app.providers import llm
 from app.providers.http import ProviderError, RateLimited
@@ -22,6 +23,10 @@ HEDGE_SECONDS = 1.0
 class TurnCheck(BaseModel):
     labels: list[str] = Field(default_factory=list)
     new_facts: list[str] = Field(default_factory=list)
+    # Missing means the model skipped it; an unknown value fails validation, so the turn falls back
+    # to the phrase list rules for a failed check.
+    distress: Level = "none"
+    danger: bool = False
 
     @field_validator("labels")
     @classmethod
