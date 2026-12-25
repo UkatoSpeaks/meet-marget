@@ -25,7 +25,7 @@ LLM_PER_1M_TOKENS = {  # (input, output)
 # A typical session, for "about how many sessions are left". A guess, labelled as an estimate.
 TYPICAL_TURNS = 10
 TYPICAL_STUDENT_SECONDS = 6
-TYPICAL_REPLY_CHARS = 110
+TYPICAL_SESSION_TTS_CHARS = 2000  # assumed until there is real data; Cartesia bills 1 credit per character
 
 
 @dataclass
@@ -85,8 +85,8 @@ def deepgram_usd(costs: dict[str, float]) -> float:
 
 def typical_deepgram_session_usd(tts_key: str) -> float:
     stt = TYPICAL_TURNS * TYPICAL_STUDENT_SECONDS / 60 * STT_PER_MINUTE
-    tts = 0.0 if tts_key == "cartesia" else TYPICAL_TURNS * TYPICAL_REPLY_CHARS / 1000 * TTS_PER_1K_CHARS[tts_key]
+    tts = 0.0 if tts_key == "cartesia" else TYPICAL_SESSION_TTS_CHARS / 1000 * TTS_PER_1K_CHARS[tts_key]
     return stt + tts
 
 
-TYPICAL_CARTESIA_SESSION_CREDITS = TYPICAL_TURNS * TYPICAL_REPLY_CHARS  # 1 credit per character
+TYPICAL_CARTESIA_SESSION_CREDITS = TYPICAL_SESSION_TTS_CHARS

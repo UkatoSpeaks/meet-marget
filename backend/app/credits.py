@@ -3,11 +3,15 @@
 Checked in the background every 10 minutes, never on a turn. Deepgram's real balance is used
 when the API key has the billing:read scope; otherwise, and always for Cartesia (its credit API
 needs an admin key), we count our own use since the server started and label it "estimate".
-Those counts reset when the server restarts, so they lean optimistic.
+Our counts are saved to a small JSON file at each check and at shutdown, and loaded at startup,
+so a restart keeps them. A crash loses at most 10 minutes of counting. CARTESIA_CREDITS_USED and
+DEEPGRAM_USD_USED add use from before this count started.
 """
 
 import asyncio
+import json
 import logging
+import os
 from typing import Literal
 
 from pydantic import BaseModel
@@ -45,6 +49,29 @@ status = Status()
 _warned: dict[str, int] = {}  # service -> lowest threshold already logged
 _project_id: str | None = None
 _balance_api = True  # set False after a 403, so we stop asking every 10 minutes
+
+
+def load() -> None:
+    """Restore our counts after a restart. A missing or broken file starts from zero."""
+    path = get_settings().credit_counts_file
+    try:
+        data = json.loads(path.read_text())
+        used["deepgram_usd"] = max(0.0, float(data.get("deepgram_usd", 0.0)))
+        used["cartesia_chars"] = max(0, int(data.get("cartesia_chars", 0)))
+    except FileNotFoundError:
+        return
+    except (ValueError, TypeError, AttributeError, OSError) as e:
+        log.warning("credit counts file unreadable (%s); starting from zero", type(e).__name__)
+
+
+def save() -> None:
+    path = get_settings().credit_counts_file
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(used))
+        os.replace(tmp, path)  # atomic, so a crash mid-write never leaves half a file
+    except OSError as e:
+        log.warning("could not save credit counts: %s", type(e).__name__)
 
 
 def add_deepgram(usd: float) -> None:
@@ -114,7 +141,7 @@ async def check() -> Status:
     real = await _deepgram_balance()
     deepgram = _credit(
         "Deepgram",
-        real if real is not None else s.deepgram_credit_usd - used["deepgram_usd"],
+        real if real is not None else s.deepgram_credit_usd - s.deepgram_usd_used - used["deepgram_usd"],
         real if real is not None and real > s.deepgram_credit_usd else s.deepgram_credit_usd,
         "USD",
         cost.typical_deepgram_session_usd(tts_key),
@@ -122,7 +149,7 @@ async def check() -> Status:
     )
     cartesia = _credit(
         "Cartesia",
-        s.cartesia_monthly_credits - used["cartesia_chars"],
+        s.cartesia_monthly_credits - s.cartesia_credits_used - used["cartesia_chars"],
         s.cartesia_monthly_credits,
         "credits",
         cost.TYPICAL_CARTESIA_SESSION_CREDITS,
@@ -137,6 +164,7 @@ async def check() -> Status:
         else:
             log.warning("Cartesia credit at or below %d%%, but CARTESIA_LOW_CREDIT_FALLBACK is off", SWITCH_AT)
     status = Status(checked=True, credits=[deepgram, cartesia], cartesia_switched=switched)
+    save()
     return status
 
 

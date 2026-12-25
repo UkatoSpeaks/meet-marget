@@ -12,7 +12,7 @@ from app.providers import llm, tts
 
 
 @pytest.fixture(autouse=True)
-def fresh_credits(monkeypatch):
+def fresh_credits(monkeypatch, tmp_path):
     monkeypatch.setattr(credits, "used", {"deepgram_usd": 0.0, "cartesia_chars": 0})
     monkeypatch.setattr(credits, "status", credits.Status())
     monkeypatch.setattr(credits, "_warned", {})
@@ -25,6 +25,9 @@ def fresh_credits(monkeypatch):
     monkeypatch.setattr(s, "deepgram_credit_usd", 200.0)
     monkeypatch.setattr(s, "cartesia_monthly_credits", 20000)
     monkeypatch.setattr(s, "cartesia_low_credit_fallback", True)
+    monkeypatch.setattr(s, "cartesia_credits_used", 0)
+    monkeypatch.setattr(s, "deepgram_usd_used", 0.0)
+    monkeypatch.setattr(s, "credit_counts_file", tmp_path / "credit_counts.json")  # never the real file
 
 
 def test_cost_by_service_at_paid_prices():
@@ -159,3 +162,29 @@ def test_credits_endpoint_serves_the_cached_check():
     _run_check()
     body = TestClient(main.app).get("/api/credits").json()
     assert body["checked"] and body["credits"][1]["percent"] == 50.0
+
+
+def test_restart_keeps_our_counts():
+    credits.add_cartesia(1234)
+    credits.add_deepgram(1.5)
+    _run_check()  # each check saves
+    credits.used.update(deepgram_usd=0.0, cartesia_chars=0)  # what a fresh process starts with
+    credits.load()
+    assert credits.used == {"deepgram_usd": 1.5, "cartesia_chars": 1234}
+
+
+def test_broken_or_missing_counts_file_starts_from_zero():
+    credits.load()  # missing
+    assert credits.used == {"deepgram_usd": 0.0, "cartesia_chars": 0}
+    get_settings().credit_counts_file.write_text("not json")
+    credits.load()
+    assert credits.used == {"deepgram_usd": 0.0, "cartesia_chars": 0}
+
+
+def test_starting_amounts_already_used_are_subtracted(monkeypatch):
+    monkeypatch.setattr(get_settings(), "cartesia_credits_used", 5000)
+    monkeypatch.setattr(get_settings(), "deepgram_usd_used", 20.0)
+    credits.used["cartesia_chars"] = 1000
+    deepgram, cartesia = _run_check().credits
+    assert cartesia.left == 14000 and deepgram.left == 180.0
+    assert cartesia.sessions == 14000 // 2000  # 2,000 characters per session assumed

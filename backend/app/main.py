@@ -22,9 +22,11 @@ MAX_AUDIO_BYTES = 2 * 1024 * 1024  # 30 s of Opus or AAC is ~0.5 MB
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     http.client()  # one keep-alive client for every provider, created once at startup
+    credits.load()  # our credit counts from before the restart
     checker = asyncio.create_task(credits.run_forever())  # every 10 minutes, never on a turn
     yield
     checker.cancel()
+    credits.save()
     await http.close()
 
 

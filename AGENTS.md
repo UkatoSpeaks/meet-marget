@@ -258,8 +258,9 @@ How it is built:
 - `credits.py` checks Deepgram and Cartesia credit in a background task every 10 minutes, never on a turn. `GET /api/credits` returns the last check and never starts a new one. The amounts are shown only in `?debug=1` and the backend log.
 - Deepgram: the real balance if the key has the `billing:read` scope. Our key does not (403, checked 2026-12-25), so it is $`DEEPGRAM_CREDIT_USD` (default 200) minus our own counted spend, labelled "estimate".
 - Cartesia: its credit API needs an admin key, so it is always `CARTESIA_MONTHLY_CREDITS` (default 20,000) minus the characters we sent, labelled "estimate".
-- Our own counts reset when the server restarts, so they lean optimistic.
-- Shown for each: amount left, percent, and about how many typical sessions (10 turns) that covers.
+- Our own counts are saved to `backend/credit_counts.json` (git-ignored; path in `CREDIT_COUNTS_FILE`) at every check and at shutdown, and loaded at startup, so a restart keeps them. Render's free disk is wiped on every deploy and spin-down, so there the file does not survive: carry use forward by hand with `CARTESIA_CREDITS_USED` and `DEEPGRAM_USD_USED`. Both are subtracted along with our own count.
+- A typical session is assumed to use 2,000 text-to-speech characters until there is real data.
+- Shown for each: amount left, percent, and about how many typical sessions (10 turns, 2,000 text-to-speech characters) that covers.
 - Warnings are logged once each at 50%, 20% and 5%. At 5% Cartesia credit left, Margaret's voice switches to Deepgram unless `CARTESIA_LOW_CREDIT_FALLBACK=false`.
 
 ## Tests
@@ -292,6 +293,9 @@ CARTESIA_SPEED=
 DEEPGRAM_CREDIT_USD=
 CARTESIA_MONTHLY_CREDITS=
 CARTESIA_LOW_CREDIT_FALLBACK=
+CARTESIA_CREDITS_USED=
+DEEPGRAM_USD_USED=
+CREDIT_COUNTS_FILE=
 ALLOWED_ORIGINS=
 ```
 

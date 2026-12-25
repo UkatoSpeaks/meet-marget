@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     deepgram_credit_usd: float = 200.0
     cartesia_monthly_credits: int = 20000  # free plan
     cartesia_low_credit_fallback: bool = True  # at 5% Cartesia credit left, Margaret moves to Deepgram
+    # Use from before or outside this app's own count (e.g. development), subtracted as well.
+    cartesia_credits_used: int = Field(0, ge=0)
+    deepgram_usd_used: float = Field(0.0, ge=0)
+    # Our own counts, kept across restarts. Git-ignored. Render's free disk is wiped on deploy and spin-down.
+    credit_counts_file: Path = BACKEND_DIR / "credit_counts.json"
     allowed_origins: str = "http://localhost:3000"
 
     @property

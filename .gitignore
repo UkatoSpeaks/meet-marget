@@ -36,3 +36,7 @@ npm-debug.log*
 
 # Local voice comparison clips
 backend/samples/
+
+# Our own credit counts (credits.py)
+backend/credit_counts.json
+backend/credit_counts.tmp
