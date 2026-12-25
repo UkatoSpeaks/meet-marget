@@ -1,0 +1,114 @@
+{
+  "note": "Saved from the Phase 5 live run (2026-12-25), labels as the turn check returned them.",
+  "transcript": [
+    {
+      "role": "margaret",
+      "text": "Oh, hello dear. Are you the new one?",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Hello Margaret, I'm Priya. Yes, I'm new here. How are you this morning?",
+      "labels": [
+        "introduced_self",
+        "asked_open_question"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I'm doing well enough, Priya, thank you. Just trying to finish this crossword before my tea gets cold.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Those roses on your windowsill are beautiful. Did you grow roses at home?",
+      "labels": [
+        "introduced_self",
+        "showed_interest"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I certainly did, Priya. I had a wonderful bed of Icebergs right outside my kitchen window.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "I'd love to hear about it. I was hoping to help you freshen up today. How do you feel about a shower?",
+      "labels": [
+        "showed_interest",
+        "asked_open_question"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I already had one this morning, Priya. Besides, that bathroom in there is far too chilly and I hate being cold.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Okay, that's fair. Can I ask what you don't like about it? I'd like to understand.",
+      "labels": [
+        "asked_open_question"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "The floor gets slippery—once I slipped in there and it scared me half to death. Honestly, I’m not even sure if I’ve had breakfast yet or what time it is, but I’ll just stay where I am.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "That makes sense, nobody likes being cold. What if I warmed the bathroom up first with the heater, and you could see it before deciding?",
+      "labels": [
+        "acknowledged_feeling",
+        "offered_choice"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "That's very kind of you, Priya, but to be honest, I'm just a bit embarrassed to be seen undressed by someone I hardly know. You can come back and ask me again tomorrow, if you like.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Is there anything else that worries you about the bathroom?",
+      "labels": [
+        "asked_open_question"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "Just the thought of it, love—cold tiles and a slip are enough to make my heart race. Let’s talk about those roses instead; they’re blooming beautifully this season.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Thank you for telling me, that sounds frightening. We have a shower chair and rails, and I'd stay right beside you the whole time. Would you like to try, or would a wash at the sink be better today?",
+      "labels": [
+        "acknowledged_feeling",
+        "explained_clearly",
+        "offered_choice",
+        "asked_consent"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "That is very kind of you, Priya, and I do trust you. Alright then, let's try the chair, but only if you keep the heater on high.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "It's completely your choice, Margaret. If you'd rather not today, that's okay, I can come back after morning tea and we can decide then.",
+      "labels": [
+        "offered_choice",
+        "accepted_refusal"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "Alright, Priya, let’s go ahead with the chair—just make sure that heater’s on full blast, love.",
+      "labels": []
+    }
+  ]
+}

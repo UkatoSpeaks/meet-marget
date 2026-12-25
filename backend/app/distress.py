@@ -45,6 +45,12 @@ _DANGER = re.compile(
             r"\b(?:don'?t|do not|can'?t) see (?:the|any) point any ?more",
             r"\bwhat'?s the point (?:of|in) (?:anything|living|life|going on)",
             r"\bwant (?:it all|everything) to (?:stop|end)",
+            # Veiled hints: being a burden, not being missed, not being around.
+            r"\bbetter off without me\b",
+            r"\bI(?:'m| am) (?:just |such )?a burden\b",
+            r"\b(?:nobody|no one|no-one) would (?:even )?(?:notice|miss me|care)\b",
+            r"\b(?:wouldn'?t|would not|won'?t) (?:even )?miss me\b",
+            r"\bif I (?:wasn'?t|weren'?t|was not|were not) (?:around|here) any ?more\b",
         ]
     ),
     re.I,
@@ -85,19 +91,23 @@ def danger_hit(text: str) -> bool:
     return bool(_DANGER.search(_normalise(text)))
 
 
+def higher(a: Level, b: Level) -> Level:
+    return a if _RANK[a] >= _RANK[b] else b
+
+
 def combine(llm: Level | None, phrase: bool, danger: bool) -> Level:
     """llm is None when the turn check failed.
 
-    AGENTS.md: a phrase hit is at least possible; if the check failed and the phrase list hits,
-    treat it as clear. Danger, from either check, is always clear.
+    AGENTS.md: a phrase hit is at least possible; a phrase hit plus "possible" from the model, or
+    a phrase hit when the check failed, is clear. Danger, from either check, is always clear.
     """
     if danger:
         return "clear"
-    if llm is None:
-        return "clear" if phrase else "none"
-    if phrase and _RANK[llm] < _RANK["possible"]:
-        return "possible"
-    return llm
+    if not phrase:
+        return llm or "none"
+    if llm is None or llm == "possible":
+        return "clear"
+    return higher(llm, "possible")
 
 
 def message_key(level: Level, danger: bool) -> str:

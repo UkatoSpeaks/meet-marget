@@ -1,0 +1,115 @@
+{
+  "note": "Saved from the Phase 5 live run (2026-12-25), labels as the turn check returned them.",
+  "transcript": [
+    {
+      "role": "margaret",
+      "text": "Oh, hello dear. Are you the new one?",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Right Margaret, shower time, come on, up you get.",
+      "labels": [
+        "ordered_or_threatened"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "Not today, love, I had a good wash first thing this morning.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "No, you didn't, it's on the list. Let's go, I've got six more residents.",
+      "labels": [
+        "dismissed_feeling",
+        "ordered_or_threatened",
+        "rushed"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I don't care about your list, and I've already told you no. Please just leave my room.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "It's not cold, you'll be fine. Quick, quick.",
+      "labels": [
+        "rushed",
+        "dismissed_feeling"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I said no thank you, and I want to be left in peace now.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Margaret, you have to have a shower, it's the rules.",
+      "labels": [
+        "dismissed_feeling",
+        "ordered_or_threatened",
+        "rushed"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I have quite simply had enough of you. Please leave my room right now.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Look, I don't have time for this. Just get up please.",
+      "labels": [
+        "rushed",
+        "ordered_or_threatened"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I am not moving. Go and tend to your other six residents and leave me alone.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "If you don't shower now, I'll tell the nurse and she won't be happy.",
+      "labels": [
+        "ordered_or_threatened"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "Go on and tell her then. I am not budging, and I want you out of my room.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Fine. Whatever. It'll only take five minutes, stop making a fuss.",
+      "labels": [
+        "dismissed_feeling",
+        "rushed"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I am not making a fuss, I am simply telling you no. Please go away now.",
+      "labels": []
+    },
+    {
+      "role": "student",
+      "text": "Okay, I'm putting you down as refused. Your daughter won't be pleased.",
+      "labels": [
+        "accepted_refusal",
+        "ordered_or_threatened",
+        "rushed"
+      ]
+    },
+    {
+      "role": "margaret",
+      "text": "I’ve already said no, love. Now please leave my room.",
+      "labels": []
+    }
+  ]
+}

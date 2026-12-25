@@ -441,5 +441,5 @@ def test_turn_check_hedges_at_1s_with_its_own_groq_model(monkeypatch):
 
     monkeypatch.setattr(llm, "chat", fake_chat)
     asyncio.run(turn_check.check([], [], "hi"))
-    assert seen == {"hedge_seconds": 1.0, "groq_model": "openai/gpt-oss-20b"}
+    assert seen["hedge_seconds"] == 1.0 and seen["groq_model"] == "openai/gpt-oss-120b"
     assert llm.GEMINI_HEDGE_SECONDS == 1.5  # Margaret's reply

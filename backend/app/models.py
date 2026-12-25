@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.state_rules import LABELS, START_AGITATION, START_TRUST
+from app.state_rules import LABELS, START_AGITATION, START_TRUST, clean_labels
 
 MAX_TURNS = 25
 MAX_LINE_CHARS = 1000
@@ -19,7 +19,7 @@ class Line(BaseModel):
     @field_validator("labels")
     @classmethod
     def known_labels(cls, v: list[str]) -> list[str]:
-        return [l for l in v if l in LABELS]
+        return clean_labels(v)
 
 
 class State(BaseModel):

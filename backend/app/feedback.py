@@ -33,9 +33,10 @@ Rating = Literal["Strong", "Developing", "Needs work", "Not enough to judge"]
 
 class Section(BaseModel):
     rating: Rating
-    done_well: str = Field("", max_length=400)
+    done_well: str = Field("", max_length=400)  # may be empty: never invented praise
     try_next: str = Field("", max_length=400)
     quote: str = Field("", max_length=300)
+    quote_for: Literal["done_well", "try_next", ""] = ""  # which point the quote supports
 
 
 class Report(BaseModel):
@@ -82,6 +83,9 @@ def check(report: _ModelReport, transcript: list[Line]) -> _ModelReport:
         if section.quote and not quote_is_real(section.quote, texts):
             log.info("dropped a feedback quote not found in the transcript")
             section.quote = ""
+        # A quote must sit beside a point it supports; without one it would read as evidence for nothing.
+        if not section.quote or not section.quote_for or not getattr(section, section.quote_for):
+            section.quote, section.quote_for = "", ""
         if harmful and name in ("consent", "dignity") and section.rating == "Strong":
             section.rating = "Developing"
     return out
@@ -99,12 +103,9 @@ def _request(transcript: list[Line]) -> list[Line]:
 
 
 async def _ask(request: list[Line]) -> tuple[_ModelReport, str]:
-    """Feedback model, then Flash-Lite, then Groq. A bad answer counts as a failure, like an error."""
+    """Feedback model (Flash-Lite), then Groq. A bad answer counts as a failure, like an error."""
     s = get_settings()
-    attempts = [
-        (s.feedback_model, lambda: llm._gemini(PROMPT, request, s.feedback_model, True, 1500, "LOW")),
-        (s.fast_model, lambda: llm._gemini(PROMPT, request, s.fast_model, True, 1500)),
-    ]
+    attempts = [(s.feedback_model, lambda: llm._gemini(PROMPT, request, s.feedback_model, True, 1500))]
     if s.groq_api_key:
         # Reasoning tokens count against Groq's limit, so it needs more room than Gemini.
         attempts.append((s.fallback_model, lambda: llm._groq(PROMPT, request, True, None, 3000)))

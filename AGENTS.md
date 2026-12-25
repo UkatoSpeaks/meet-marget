@@ -30,8 +30,8 @@ Login, database, admin pages, RAG, LangChain or LangGraph, avatar video, open-mi
 | Backend | Python, FastAPI, Pydantic. Hosted on Render |
 | Speech-to-text | Deepgram Nova-3, pre-recorded endpoint, word timings on |
 | Turn check and Margaret | Gemini Flash-Lite |
-| Feedback report | Gemini Flash |
-| Backup LLM | Groq: GPT-OSS 120B for Margaret, GPT-OSS 20B for the turn check (its own daily limit) |
+| Feedback report | Gemini Flash-Lite, then Groq GPT-OSS 120B. Gemini 3.8 Flash was dropped on 2026-12-25: it timed out or was overloaded on every report |
+| Backup LLM | Groq GPT-OSS 120B, for Margaret and for the turn check. 20B was tried for the turn check and missed veiled self-harm hints |
 | Text-to-speech | Margaret: Cartesia Sonic, voice Suzanne (en-AU), in production; Deepgram during development. Chosen by `TTS_PROVIDER`; if Cartesia fails or runs out of credits, Deepgram. Deepgram uses Aura-2 (`/v1/speak`) or Flux (`/v2/speak`), picked by the voice name: `flux-*` uses Flux. Trainer message: always Deepgram, a clearly different voice |
 | Tests | pytest |
 
@@ -175,7 +175,9 @@ This is about the **student**, not Margaret, and not a student who is only annoy
 
 Rules:
 
-- A phrase list hit is at least `possible`, even if the LLM says `none`. If the LLM check fails and the phrase list hits, treat it as `clear`.
+- A phrase list hit is at least `possible`, even if the LLM says `none`. A panic phrase hit plus `possible` from the LLM is `clear`. If the LLM check fails and the phrase list hits, treat it as `clear`.
+- Veiled hints count as danger: being a burden, nobody missing or noticing them, not being around. They are in the prompt and the danger phrase list.
+- If Groq answers the turn check first, Gemini's check keeps running while Margaret's reply is made. Before her reply is sent, code takes the higher distress of the two if Gemini has finished, without waiting any longer. If that is `possible` or `clear`, her reply is dropped and the score change is undone.
 - The out-of-character message is fixed text, not written by the LLM. It uses a different voice and a clear visual change.
 - It says the role-play has stopped, that this work can be hard, and to speak to their trainer now. If the student mentions harming themselves or being in danger, it also says to call 000 in Australia, or their local emergency number. The `possible` pause also suggests talking to their trainer.
 - Never say that a trainer has been contacted. The app does not contact anyone.
@@ -193,15 +195,17 @@ How it is built (Phase 4):
 ## Feedback report
 
 - Three sections: communication, consent, dignity. Each has a rating (Strong, Developing or Needs work), one thing done well and one thing to try next.
-- Each section quotes the student once. Check in code that the quote is really in the transcript. If it is not, drop the quote.
+- Each section quotes the student once, and says which point (done well or try next) the quote supports. Check in code that the quote is really in the transcript and that its point is not empty. If not, drop the quote.
+- "Done well" may be empty. Never invent praise.
+- For a Strong rating, "try next" names one specific skill the student did not show in this chat. No "keep doing this" advice.
 - If the session was too short to judge a section, say so. Do not invent evidence.
 - Respecting a refusal counts as good consent practice. Do not lower a rating because Margaret did not shower.
-- Tone: a kind, direct trainer. Short enough to read in one minute.
+- Tone: a kind, direct trainer. Short enough to read in one minute. Australian spelling.
 - State that this is practice feedback from an AI and not a formal assessment.
 
 How it is built (Phase 5):
 
-- Student lines in the session carry their turn check labels, and `POST /api/feedback` sends the transcript with them. `feedback.py` tries `FEEDBACK_MODEL`, then `FAST_MODEL`, then Groq; an invalid answer counts as a failure. Gemini 3.8 Flash rejects `thinkingLevel: MINIMAL`, so it gets `LOW`.
+- Student lines in the session carry their turn check labels, and `POST /api/feedback` sends the transcript with them. `feedback.py` tries `FEEDBACK_MODEL` (Flash-Lite), then Groq; an invalid answer counts as a failure. `accepted_refusal` is dropped in code when the same turn is also labelled `ordered_or_threatened` (which covers guilt-tripping) or `dismissed_feeling`, both in the turn check and in the transcript the browser sends.
 - Code checks every quote, ignoring case and punctuation, and drops it unless it is at least two words from a single student line.
 - If any student turn was labelled `ordered_or_threatened` or `lied_or_tricked`, code caps consent and dignity at Developing, even after an apology.
 - Under 4 student turns, no model is called: the report says there isn't enough to judge.
@@ -222,14 +226,14 @@ One page, three states: **start**, **conversation**, **feedback**.
 
 ## Reliability
 
-- Every outside call has a timeout and one retry, using one shared keep-alive HTTP client created at startup. If Gemini fails, is rate limited (429: no retry) or is still running after 1.0 s (turn check) or 1.5 s (Margaret's reply), start Groq, if `GROQ_API_KEY` is set. The turn check stays before Margaret's reply, not alongside it, so her mood reflects the current turn. A slow Gemini keeps running: the first valid reply wins and the other call is cancelled. `uv run python -m scripts.llm_benchmark` times both providers. Without Groq, a 429 shows a clear "limit reached" message.
+- Every outside call has a timeout and one retry, using one shared keep-alive HTTP client created at startup. If Gemini fails, is rate limited (429: no retry) or is still running after 1.0 s (turn check) or 1.5 s (Margaret's reply), start Groq, if `GROQ_API_KEY` is set. The turn check stays before Margaret's reply, not alongside it, so her mood reflects the current turn. A slow Gemini keeps running: the first valid reply wins and the other call is cancelled, except Gemini's turn check, which is kept as a second distress opinion (see Distress). `uv run python -m scripts.llm_benchmark` times both providers. Without Groq, a 429 shows a clear "limit reached" message.
 - Validate all LLM JSON with Pydantic. If the turn check fails twice, carry on with no labels, but still apply the distress phrase list.
 - Target: under 3 seconds from release to Margaret's first audio. Measure it before trying to improve it.
 - Log timings and errors. Do not log transcripts or save audio.
 
 ## Cost
 
-`cost.py` estimates each session at normal paid prices, even though we run on free tiers. Keep prices in one table, with the source link and the date checked beside each price. Some prices change soon (Gemini 3.8 Flash doubles on 1 January 2027).
+`cost.py` estimates each session at normal paid prices, even though we run on free tiers. Keep prices in one table, with the source link and the date checked beside each price. Some prices change soon (Gemini 3.8 Flash doubles on 1 January 2027; it is no longer used).
 
 Prices checked so far (all checked 2026-12-24):
 

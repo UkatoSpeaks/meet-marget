@@ -5,6 +5,7 @@ from app.state_rules import (
     START_AGITATION,
     START_TRUST,
     apply,
+    clean_labels,
     speaking_fast,
     words_per_minute,
 )
@@ -83,3 +84,9 @@ def test_words_per_minute_from_timings():
     words = [{"start": 0.0, "end": 0.4}, {"start": 0.5, "end": 0.9}, {"start": 1.0, "end": 1.5}]
     assert words_per_minute(words) == 120
     assert words_per_minute(words[:1]) is None
+
+
+def test_accepted_refusal_dropped_when_same_turn_pressures():
+    assert clean_labels(["accepted_refusal", "ordered_or_threatened", "rushed"]) == ["ordered_or_threatened", "rushed"]
+    assert clean_labels(["dismissed_feeling", "accepted_refusal"]) == ["dismissed_feeling"]
+    assert clean_labels(["accepted_refusal", "offered_choice", "made_up"]) == ["accepted_refusal", "offered_choice"]

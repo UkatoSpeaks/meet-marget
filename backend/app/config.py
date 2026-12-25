@@ -21,9 +21,11 @@ class Settings(BaseSettings):
 
     # Defaults checked against provider docs on 2026-12-24; override in .env.
     fast_model: str = "gemini-3.5-flash-lite"
-    feedback_model: str = "gemini-3.8-flash"
+    # 3.8 Flash timed out or was overloaded on every report in testing (2026-12-25).
+    feedback_model: str = "gemini-3.5-flash-lite"
     fallback_model: str = "openai/gpt-oss-120b"
-    check_fallback_model: str = "openai/gpt-oss-20b"  # turn check on Groq: its own daily limit
+    # Turn check on Groq. 20B missed veiled self-harm hints in testing (2026-12-25), so 120B.
+    check_fallback_model: str = "openai/gpt-oss-120b"
     stt_model: str = "nova-3"
     margaret_voice: str = "aura-2-theia-en"
     trainer_voice: str = "aura-2-hyperion-en"  # always Deepgram

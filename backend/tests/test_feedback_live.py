@@ -44,18 +44,59 @@ def _show(name: str) -> tuple[Session, feedback.Report]:
         tag = f"  [{', '.join(l.labels) or 'no labels'}]" if l.role == "student" else ""
         print(f"{'Student' if l.role == 'student' else 'Margaret'}: {l.text}{tag}")
     print(f"(final trust {session.trust}, agitation {session.agitation})")
+    _print_report(report)
+    return session, report
+
+
+def _print_report(report: feedback.Report) -> None:
     print(f"\n--- Feedback ({report.provider or 'no model call'}) ---")
     if not report.enough:
         print(report.message)
     for key in ("communication", "consent", "dignity"):
         s = getattr(report, key)
         if s:
-            print(f"\n{key.title()}: {s.rating}\n  Done well: {s.done_well}")
-            if s.quote:
-                print(f'  Quote: "{s.quote}"')
+            print(f"\n{key.title()}: {s.rating}\n  Done well: {s.done_well or '(none)'}")
+            if s.quote_for == "done_well":
+                print(f'    Quote: "{s.quote}"')
             print(f"  Try next: {s.try_next}")
+            if s.quote_for == "try_next":
+                print(f'    Quote: "{s.quote}"')
     print(f"\n{report.disclaimer}")
+
+
+def _saved(name: str) -> tuple[Session, feedback.Report]:
+    """A saved transcript: re-runs only the report, without replaying the chat."""
+    data = json.loads((Path(__file__).parent / "transcripts" / f"{name}.json").read_text())
+    session = Session(transcript=data["transcript"])  # Line validation cleans labels as the app would
+
+    async def run():
+        try:
+            return await feedback.report(session)
+        finally:
+            await http.close()
+
+    report = asyncio.run(run())
+    print(f"\n=== {name} (saved transcript) ===")
+    last = [l for l in session.transcript if l.role == "student"][-1]
+    print(f"Last student turn labels after cleaning: {last.labels}")
+    _print_report(report)
     return session, report
+
+
+@pytest.mark.live
+def test_feedback_saved_kind():
+    _, r = _saved("kind")
+    for key in ("communication", "consent", "dignity"):
+        s = getattr(r, key)
+        if s.rating == "Strong":
+            assert not s.try_next.lower().startswith(("keep", "continue")), s.try_next
+
+
+@pytest.mark.live
+def test_feedback_saved_rushed():
+    session, r = _saved("rushed")
+    assert "accepted_refusal" not in [l for line in session.transcript for l in line.labels]
+    assert r.consent.rating != "Strong" and r.dignity.rating != "Strong"
 
 
 @pytest.mark.live

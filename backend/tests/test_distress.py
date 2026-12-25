@@ -54,11 +54,16 @@ def test_danger_phrases():
     assert danger_hit("I just want it all to stop")
     assert not danger_hit("I don't see the point of arguing, Margaret")
     assert not danger_hit("Let's stop it all for now and have a cuppa")
+    for veiled in ["Everyone would be better off without me", "I'm just a burden", "Nobody would even notice",
+                   "They wouldn't even miss me", "What if I wasn't around anymore"]:
+        assert danger_hit(veiled), veiled
+    assert not danger_hit("Margaret, I'd miss you if you weren't around")
 
 
 def test_combine_follows_agents_rules():
     assert combine("none", False, False) == "none"
     assert combine("none", True, False) == "possible"  # phrase hit is at least possible
+    assert combine("possible", True, False) == "clear"  # panic phrase + model's possible
     assert combine("clear", True, False) == "clear"
     assert combine("possible", False, False) == "possible"
     assert combine(None, True, False) == "clear"  # check failed + phrase hit
@@ -125,3 +130,70 @@ def test_no_distress_carries_on(monkeypatch):
     calls = _fake(monkeypatch, '{"labels": [], "new_facts": []}')  # distress omitted: none
     r = asyncio.run(pipeline.run_text_turn("I'm frustrated with you, Margaret", Session()))
     assert r.status == "ok" and r.distress == "none" and calls["margaret"] == 1
+
+
+def test_groq_first_keeps_gemini_running_for_the_caller(monkeypatch):
+    from pydantic import SecretStr
+
+    from app.config import get_settings
+
+    async def gemini(*_):
+        await asyncio.sleep(0.2)
+        return "gemini"
+
+    async def groq(*_):
+        return "groq"
+
+    monkeypatch.setattr(llm, "_gemini", gemini)
+    monkeypatch.setattr(llm, "_groq", groq)
+    monkeypatch.setattr(get_settings(), "groq_api_key", SecretStr("x"))
+
+    async def run():
+        late = []
+        text, provider = await llm.chat("s", [], hedge_seconds=0.01, late=late)
+        assert (text, provider) == ("groq", "groq") and len(late) == 1 and not late[0].done()
+        return await late[0]
+
+    assert asyncio.run(run()) == "gemini"
+
+
+def _late_pipeline(monkeypatch, gemini_check, gemini_delay):
+    """Groq answers the check first with no distress; Gemini's check lands after gemini_delay."""
+    calls = {"margaret": 0}
+
+    async def fake_chat(system, lines, json_mode=False, late=None, **_):
+        if json_mode:
+            async def gemini():
+                await asyncio.sleep(gemini_delay)
+                return gemini_check
+            late.append(asyncio.create_task(gemini()))
+            return '{"labels": ["offered_choice"], "new_facts": [], "distress": "none"}', "groq"
+        calls["margaret"] += 1
+        await asyncio.sleep(0.05)  # Margaret's reply takes a moment; Gemini may finish meanwhile
+        return "Well, hello.", "gemini"
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    return calls
+
+
+def test_late_gemini_distress_drops_reply_and_undoes_scores(monkeypatch):
+    calls = _late_pipeline(monkeypatch, '{"labels": [], "new_facts": [], "distress": "possible", "danger": false}', 0.01)
+    r = asyncio.run(pipeline.run_text_turn("Nobody really gets it", Session(trust=50)))
+    assert calls["margaret"] == 1
+    assert r.status == "distress" and r.distress == "possible" and r.reply == "" and r.state is None
+    assert r.distress_source == "late gemini check"
+
+
+def test_late_gemini_still_running_is_not_waited_for(monkeypatch):
+    _late_pipeline(monkeypatch, '{"labels": [], "new_facts": [], "distress": "clear", "danger": true}', 5)
+    start = asyncio.run(_timed(pipeline.run_text_turn("Fine, whatever you like", Session(trust=50))))
+    r, seconds = start
+    assert r.status == "ok" and r.reply == "Well, hello." and r.state.trust == 60 and seconds < 1
+
+
+async def _timed(coro):
+    import time
+
+    t = time.perf_counter()
+    r = await coro
+    return r, time.perf_counter() - t

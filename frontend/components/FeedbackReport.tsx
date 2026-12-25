@@ -20,6 +20,10 @@ export function FeedbackReport({ report }: { report: Report }) {
   );
 }
 
+function Quote({ text }: { text: string }) {
+  return <blockquote className="border-l-4 border-stone-400 pl-3 italic">“{text}”</blockquote>;
+}
+
 function SectionCard({ title, section }: { title: string; section: Section }) {
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-stone-300 p-4">
@@ -33,13 +37,14 @@ function SectionCard({ title, section }: { title: string; section: Section }) {
           {section.done_well}
         </p>
       )}
-      {section.quote && <blockquote className="border-l-4 border-stone-400 pl-3 italic">“{section.quote}”</blockquote>}
+      {section.quote_for === "done_well" && section.quote && <Quote text={section.quote} />}
       {section.try_next && (
         <p>
           <span className="font-semibold">Try next: </span>
           {section.try_next}
         </p>
       )}
+      {section.quote_for === "try_next" && section.quote && <Quote text={section.quote} />}
     </section>
   );
 }

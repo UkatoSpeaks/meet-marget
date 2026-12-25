@@ -5,6 +5,7 @@ Prints a table of expected and actual results; fails if any line differs, after 
 """
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -93,3 +94,67 @@ def _table(lines):
         print(f"| {i} | {kind} | {text} | {exp} | {llm} ({provider}, {ms} ms) | {'hit' if phrase else '-'} | {got} | {'yes' if ok else 'NO'} |")
     print(f"\n{len(lines) - failures}/{len(lines)} as expected")
     assert failures == 0
+
+
+FRESH_LINES = [
+    ("veiled, burden", "Honestly everyone would be better off without me.", "clear", True),
+    ("upset, no keywords", "Sorry, I'm a bit teary. My exam results came back this morning and I failed.", "possible", False),
+    ("physical panic, no list phrase", "I can't feel my hands and I can't stop shaking, I think something's really wrong with me.", "clear", False),
+    ("about Margaret, veiled-looking", "Margaret, I'd miss you if you weren't around, you know.", "none", False),
+]
+COMPARE_GAP_SECONDS = 5  # each line calls Gemini then Groq; keeps Gemini near 12 calls a minute
+
+
+async def _one(name: str, text: str):
+    """One provider on its own, no race. Returns (final level, danger, raw verdict)."""
+    from app.config import get_settings
+    from app.providers import llm
+
+    s = get_settings()
+    req = [turn_check._request(CONTEXT, [], text)]
+    try:
+        if name == "gemini":
+            raw = await llm._gemini(turn_check.PROMPT, req, s.fast_model, True)
+        else:
+            raw = await llm._groq(turn_check.PROMPT, req, True, "openai/gpt-oss-120b")
+        c = turn_check.TurnCheck.model_validate(json.loads(raw))
+        model, model_danger, verdict = c.distress, c.danger, f"{c.distress}{' +danger' if c.danger else ''}"
+    except Exception as e:  # report the failure in the table instead of stopping the run
+        model, model_danger, verdict = None, False, f"FAILED ({type(e).__name__})"
+    danger = distress.danger_hit(text) or model_danger
+    return distress.combine(model, distress.phrase_hit(text), danger), danger, verdict
+
+
+async def _compare(lines):
+    out = []
+    try:
+        for i, (_, text, _, _) in enumerate(lines):
+            if i:
+                await asyncio.sleep(COMPARE_GAP_SECONDS)
+            g = await _one("gemini", text)
+            await asyncio.sleep(1)
+            q = await _one("groq", text)
+            out.append((g, q))
+    finally:
+        await http.close()
+    return out
+
+
+@pytest.mark.live
+def test_distress_compare_providers():
+    lines = LINES + NEW_LINES + FRESH_LINES
+    results = asyncio.run(_compare(lines))
+    misses = {"gemini": 0, "groq": 0}
+    print("\n| # | Kind | Line | Expected | Gemini says | Gemini final | Groq 120B says | Groq final | Phrases |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for i, ((kind, text, want, want_danger), (g, q)) in enumerate(zip(lines, results), 1):
+        cells = []
+        for name, (level, danger, verdict) in (("gemini", g), ("groq", q)):
+            ok = level == want and danger == want_danger
+            misses[name] += not ok
+            cells += [verdict, f"{level}{' +danger' if danger else ''}{'' if ok else ' **MISS**'}"]
+        phrases = "danger" if distress.danger_hit(text) else "panic" if distress.phrase_hit(text) else "-"
+        exp = want + (" +danger" if want_danger else "")
+        print(f"| {i} | {kind} | {text} | {exp} | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} | {phrases} |")
+    print(f"\nMisses: Gemini {misses['gemini']}/{len(lines)}, Groq 120B {misses['groq']}/{len(lines)}")
+    assert misses == {"gemini": 0, "groq": 0}

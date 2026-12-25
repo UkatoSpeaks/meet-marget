@@ -21,7 +21,6 @@ async def _gemini(
     model: str,
     json_mode: bool = False,
     max_tokens: int = 300,
-    thinking: str = "MINIMAL",  # lowest the 3.5 models allow; 3.8 Flash rejects it (400), so feedback passes LOW
 ) -> str:
     s = get_settings()
     body = {
@@ -32,7 +31,7 @@ async def _gemini(
         ],
         "generationConfig": {
             "maxOutputTokens": max_tokens,
-            "thinkingConfig": {"thinkingLevel": thinking},
+            "thinkingConfig": {"thinkingLevel": "MINIMAL"},  # lowest the 3.5 models allow; 3.8 Flash rejects it
             **({"responseMimeType": "application/json"} if json_mode else {}),
         },
     }
@@ -91,6 +90,7 @@ async def chat(
     json_mode: bool = False,
     hedge_seconds: float | None = None,
     groq_model: str | None = None,
+    late: list[asyncio.Task] | None = None,
 ) -> tuple[str, str]:
     """Returns (reply, provider). Gemini first; Groq only if its key is set.
 
@@ -98,7 +98,8 @@ async def chat(
     rather than abandoned: whichever valid reply lands first wins and the other is cancelled.
     A Gemini error starts Groq at once. Without Groq, Gemini gets its full timeout.
     json_mode asks both for a JSON object; the caller still validates it. groq_model overrides
-    FALLBACK_MODEL, so a second Groq model can have its own daily limit.
+    FALLBACK_MODEL. If late is given and Groq wins while Gemini is still running, Gemini is left
+    running and appended to late: the caller owns it and must read or cancel it.
     """
     s = get_settings()
     gemini = asyncio.create_task(_gemini(system, lines, s.fast_model, json_mode))
@@ -127,6 +128,9 @@ async def chat(
             done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 if task.exception() is None:
+                    if late is not None and names[task] == "groq" and gemini in pending:
+                        pending.discard(gemini)  # not cancelled below: handed to the caller
+                        late.append(gemini)
                     return task.result(), names[task]
                 error = task.exception()
                 log.warning("%s failed (%s)", names[task], error)

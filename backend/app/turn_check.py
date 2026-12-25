@@ -1,5 +1,6 @@
 """Labels the student's turn for state_rules, and pulls out facts Margaret must not contradict."""
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -11,7 +12,7 @@ from app.distress import Level
 from app.models import MAX_FACT_CHARS, Line
 from app.providers import llm
 from app.providers.http import ProviderError, RateLimited
-from app.state_rules import LABELS
+from app.state_rules import clean_labels
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ class TurnCheck(BaseModel):
     @classmethod
     def known_labels_only(cls, v: list[str]) -> list[str]:
         # An invented label is dropped rather than failing the whole check.
-        return [l for l in dict.fromkeys(v) if l in LABELS]
+        return clean_labels(v)
 
     @field_validator("new_facts")
     @classmethod
@@ -51,19 +52,43 @@ def _request(transcript: list[Line], facts: list[str], latest: str) -> Line:
     )
 
 
-async def check(transcript: list[Line], facts: list[str], latest: str) -> tuple[TurnCheck | None, str]:
-    """Returns (result, provider). Two tries; None if both fail, so the turn carries on unlabelled."""
+async def check(
+    transcript: list[Line], facts: list[str], latest: str
+) -> tuple[TurnCheck | None, str, asyncio.Task | None]:
+    """Returns (result, provider, late). Two tries; None if both fail, so the turn carries on unlabelled.
+
+    late is Gemini's check, still running, when Groq answered first. Its distress verdict is a
+    second opinion read later with read_late(); the caller must cancel it if unused.
+    """
     request = [_request(transcript, facts, latest)]
     for attempt in (1, 2):
+        late: list[asyncio.Task] = []
         try:
             raw, provider = await llm.chat(
                 PROMPT, request, json_mode=True, hedge_seconds=HEDGE_SECONDS,
-                groq_model=get_settings().check_fallback_model,
+                groq_model=get_settings().check_fallback_model, late=late,
             )
-            return TurnCheck.model_validate(json.loads(raw)), provider
+            return TurnCheck.model_validate(json.loads(raw)), provider, (late[0] if late else None)
         except RateLimited as e:
             log.warning("turn check rate limited: %s", e)
-            return None, ""  # retrying straight into a limit only adds delay
+            return None, "", None  # retrying straight into a limit only adds delay
         except (ProviderError, ValueError, ValidationError) as e:  # json errors are ValueErrors
             log.warning("turn check attempt %d failed: %s", attempt, type(e).__name__)
-    return None, ""
+            for t in late:
+                t.cancel()
+    return None, "", None
+
+
+def read_late(task: asyncio.Task | None) -> TurnCheck | None:
+    """Gemini's late check if it has already finished and is valid. Never waits; cancels it otherwise."""
+    if task is None:
+        return None
+    if not task.done():
+        task.cancel()
+        return None
+    if task.cancelled() or task.exception() is not None:
+        return None
+    try:
+        return TurnCheck.model_validate(json.loads(task.result()))
+    except (ValueError, ValidationError):
+        return None

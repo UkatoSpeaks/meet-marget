@@ -55,6 +55,19 @@ FAST_MIN_WORDS = 8  # a quick "yes, okay" is not rushing
 FAST_PENALTY = (-4, 4)
 
 
+# "I'm putting you down as refused. Your daughter won't be pleased" is not accepting a refusal.
+# (Guilt-tripping is labelled ordered_or_threatened.)
+CANCELS_ACCEPTED_REFUSAL = {"ordered_or_threatened", "dismissed_feeling"}
+
+
+def clean_labels(labels: list[str]) -> list[str]:
+    """Known labels only, each once, and no accepted_refusal alongside pressure in the same turn."""
+    out = [l for l in dict.fromkeys(labels) if l in LABELS]
+    if CANCELS_ACCEPTED_REFUSAL & set(out):
+        out = [l for l in out if l != "accepted_refusal"]
+    return out
+
+
 def _clamp(v: int) -> int:
     return max(0, min(100, v))
 

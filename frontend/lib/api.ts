@@ -62,6 +62,7 @@ export type Section = {
   done_well: string;
   try_next: string;
   quote: string;
+  quote_for: "done_well" | "try_next" | ""; // the quote is shown under the point it supports
 };
 
 export type Report = {

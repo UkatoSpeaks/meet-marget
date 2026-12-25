@@ -1,9 +1,12 @@
+import logging
 import random
 import time
 
 from app import audio_store, distress, margaret, state_rules, turn_check
 from app.models import MAX_FACTS, Line, Session, State, Timings, TurnResult
 from app.providers import deepgram, tts
+
+log = logging.getLogger(__name__)
 
 
 def _ms(start: float) -> int:
@@ -22,29 +25,41 @@ async def run_text_turn(text: str, session: Session, words: list[dict] | None = 
     turn = sum(l.role == "student" for l in session.transcript) + 1
 
     t = time.perf_counter()
-    check, _ = await turn_check.check(session.transcript, session.facts, text)
+    check, _, late = await turn_check.check(session.transcript, session.facts, text)
     check_ms = _ms(t)
+    try:
+        return await _after_check(text, session, words, turn, check, late, check_ms)
+    finally:
+        if late and not late.done():
+            late.cancel()
 
+
+def _distress_result(text: str, check, level, danger: bool, source: str, check_ms: int) -> TurnResult:
+    """Stop here: no Margaret, no state change, and the student's line stays out of her transcript."""
+    key = distress.message_key(level, danger)
+    return TurnResult(
+        status="distress",
+        student_text=text,
+        labels=check.labels if check else [],
+        check_ok=check is not None,
+        distress=level,
+        distress_source=source,
+        trainer_message=distress.MESSAGES[key],
+        trainer_audio=distress.AUDIO[key],
+        timings=Timings(check_ms=check_ms),
+    )
+
+
+async def _after_check(text, session, words, turn, check, late, check_ms) -> TurnResult:
     # The phrase list is instant code, so it adds nothing to the turn check's time.
     phrase, danger = distress.phrase_hit(text), distress.danger_hit(text)
+    phrase_danger = danger
     danger = danger or bool(check and check.danger)
     level = distress.combine(check.distress if check else None, phrase, danger)
     if level != "none":
-        # Stop here: no Margaret, no state change, and the student's line stays out of her transcript.
-        key = distress.message_key(level, danger)
         llm_hit = bool(check and (check.distress != "none" or check.danger))
-        source = "both" if llm_hit and (phrase or danger) else "llm" if llm_hit else "phrases"
-        return TurnResult(
-            status="distress",
-            student_text=text,
-            labels=check.labels if check else [],
-            check_ok=check is not None,
-            distress=level,
-            distress_source=source if check else f"{source}, check failed",
-            trainer_message=distress.MESSAGES[key],
-            trainer_audio=distress.AUDIO[key],
-            timings=Timings(check_ms=check_ms),
-        )
+        source = "both" if llm_hit and (phrase or phrase_danger) else "llm" if llm_hit else "phrases"
+        return _distress_result(text, check, level, danger, source if check else f"{source}, check failed", check_ms)
 
     labels = check.labels if check else []  # a failed check means no labels, never a stopped turn
     wpm = state_rules.words_per_minute(words or [])
@@ -71,10 +86,18 @@ async def run_text_turn(text: str, session: Session, words: list[dict] | None = 
         state.last_slip_turn = turn
     t = time.perf_counter()
     reply, provider = await margaret.reply(
-        [*session.transcript, Line(role="student", text=text)], margaret.turn_note(
-            turn, slip or None, state, new_reason, margaret.already_said(session.transcript)
-        ),
+        [*session.transcript, Line(role="student", text=text)],
+        margaret.turn_note(turn, slip or None, state, new_reason, margaret.already_said(session.transcript)),
     )
+
+    # Groq answered the check first; if Gemini's check has finished by now, take the higher distress.
+    # Dropping the reply here also drops the new state, so the score change is undone.
+    second = turn_check.read_late(late)
+    if second and check:
+        late_level = distress.combine(distress.higher(check.distress, second.distress), phrase, danger or second.danger)
+        if late_level != "none":
+            log.warning("late gemini check raised distress to %s; reply dropped", late_level)
+            return _distress_result(text, check, late_level, danger or second.danger, "late gemini check", check_ms)
     return TurnResult(
         status="ok",
         student_text=text,

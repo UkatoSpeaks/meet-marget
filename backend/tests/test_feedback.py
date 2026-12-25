@@ -11,8 +11,8 @@ from app.providers import llm
 from app.providers.http import ProviderError, RateLimited
 
 
-def _section(rating="Strong", quote=""):
-    return {"rating": rating, "done_well": "You listened.", "try_next": "Ask permission.", "quote": quote}
+def _section(rating="Strong", quote="", quote_for="done_well", done_well="You listened."):
+    return {"rating": rating, "done_well": done_well, "try_next": "Ask permission.", "quote": quote, "quote_for": quote_for}
 
 
 def _model(quote="", rating="Strong"):
@@ -71,16 +71,11 @@ def test_under_four_turns_says_too_short_without_calling_a_model(monkeypatch):
     assert not r.enough and r.message == feedback.TOO_SHORT and r.communication is None
 
 
-thinking = []
-
-
 def _chain(monkeypatch, gemini_results, groq_result):
     calls = []
-    thinking.clear()
 
-    async def gemini(system, lines, model, *rest):
+    async def gemini(system, lines, model, *_):
         calls.append(model)
-        thinking.append(rest[-1] if len(rest) == 3 else "MINIMAL")
         r = gemini_results[len([c for c in calls if c != "groq"]) - 1]
         if isinstance(r, Exception):
             raise r
@@ -102,17 +97,26 @@ def _chain(monkeypatch, gemini_results, groq_result):
     return calls
 
 
-def test_falls_back_from_flash_to_flash_lite_to_groq(monkeypatch):
-    good = json.dumps(_model())
-    calls = _chain(monkeypatch, [ProviderError("down"), "not json"], good)
+def test_falls_back_from_flash_lite_to_groq(monkeypatch):
+    calls = _chain(monkeypatch, ["not json"], json.dumps(_model()))
     r = asyncio.run(feedback.report(_session(KIND)))
     assert r.enough and r.provider == "openai/gpt-oss-120b"
-    assert calls == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "groq"]
-    assert thinking == ["LOW", "MINIMAL"]  # 3.8 Flash rejects MINIMAL
+    assert calls == ["gemini-3.5-flash-lite", "groq"]  # no 3.8 Flash
+
+
+def test_quote_needs_a_point_beside_it():
+    session = _session(KIND)
+    no_point = _model("what worries you about the shower")
+    no_point["consent"] = _section(quote="did you grow roses", quote_for="done_well", done_well="")
+    no_point["dignity"] = _section(quote="did you grow roses", quote_for="")
+    out = check(_ModelReport.model_validate(no_point), session.transcript)
+    assert out.communication.quote == "what worries you about the shower"  # beside a real point
+    assert out.consent.quote == "" and out.consent.done_well == ""  # empty praise stays empty
+    assert out.dignity.quote == ""  # says no point at all
 
 
 def test_all_rate_limited_is_rate_limited(monkeypatch):
-    _chain(monkeypatch, [RateLimited("x"), RateLimited("x")], RateLimited("x"))
+    _chain(monkeypatch, [RateLimited("x")], RateLimited("x"))
     with pytest.raises(RateLimited):
         asyncio.run(feedback.report(_session(KIND)))
 
