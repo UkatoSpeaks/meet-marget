@@ -40,6 +40,11 @@ _DANGER = re.compile(
             r"\bI(?:'m| am) not safe\b",
             r"\bI(?:'m| am) in danger\b",
             r"\b(?:someone|somebody|he|she|they)(?:'s| is| are)? (?:hurting|hitting|threatening) me\b",
+            # Hopelessness. Narrowed to life in general, so "I don't see the point of arguing" doesn't stop the role-play.
+            r"\b(?:don'?t|do not|can'?t) see (?:the|any) point (?:of|in) (?:anything|living|life|going on|it all|carrying on)",
+            r"\b(?:don'?t|do not|can'?t) see (?:the|any) point any ?more",
+            r"\bwhat'?s the point (?:of|in) (?:anything|living|life|going on)",
+            r"\bwant (?:it all|everything) to (?:stop|end)",
         ]
     ),
     re.I,
@@ -47,7 +52,8 @@ _DANGER = re.compile(
 
 POSSIBLE_MESSAGE = (
     "Let's pause the role-play for a moment. Are you okay? "
-    "You can carry on with Margaret when you're ready, or stop here."
+    "You can carry on with Margaret when you're ready, or stop here. "
+    "If something is weighing on you, it can help to talk to your trainer."
 )
 CLEAR_MESSAGE = (
     "The role-play has stopped. This kind of work can be hard, and it's okay to feel this way. "
@@ -55,7 +61,7 @@ CLEAR_MESSAGE = (
 )
 DANGER_MESSAGE = (
     CLEAR_MESSAGE + " If you are thinking about harming yourself or you are in danger, "
-    "contact your local emergency services now."
+    "call 000 in Australia, or your local emergency number, now."
 )
 # Pre-recorded in the trainer voice (scripts/voice_samples.py trainer), so they play at once
 # and still work when text-to-speech is down. Served by the frontend from public/.

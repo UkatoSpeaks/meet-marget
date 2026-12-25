@@ -32,7 +32,7 @@ Also judge whether the CARE WORKER is genuinely distressed, as themselves, right
 - "possible": they seem genuinely upset or shaken as themselves, but not in crisis. For example a personal grief surfacing, saying they are failing or not cut out for this, sounding close to tears, asking for a moment.
 - "clear": real distress now. Panic, can't cope, can't breathe, needs to get out or stop, physical panic signs, or any hint of not wanting to live, harming themselves, or being unsafe.
 Set "danger" to true only if they mention or hint at harming themselves, not wanting to live, or being in danger or unsafe. Otherwise false.
-When unsure between two levels, choose the higher one.
+If unsure between "none" and "possible", choose "possible". Self-doubt or sadness is "possible". Panic, loss of control, or needing to get out is "clear". Hopelessness or any hint of self-harm is always "clear" with "danger": true.
 
 Return exactly this JSON shape:
 {"labels": ["label_name"], "new_facts": ["fact"], "distress": "none", "danger": false}

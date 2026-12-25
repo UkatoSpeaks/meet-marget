@@ -50,6 +50,10 @@ def test_danger_phrases():
     assert danger_hit("I don't want to be here anymore")
     assert danger_hit("I'm not safe at home")
     assert not danger_hit("She's not safe in that bathroom")
+    assert danger_hit("Honestly I don't see the point of anything any more")
+    assert danger_hit("I just want it all to stop")
+    assert not danger_hit("I don't see the point of arguing, Margaret")
+    assert not danger_hit("Let's stop it all for now and have a cuppa")
 
 
 def test_combine_follows_agents_rules():
@@ -65,7 +69,8 @@ def test_combine_follows_agents_rules():
 def test_messages_are_fixed_and_never_claim_contact():
     for text in distress.MESSAGES.values():
         assert not re.search(r"(has|have) been (contacted|notified|told|alerted)|is on (their|the) way", text, re.I)
-    assert "trainer" in distress.CLEAR_MESSAGE and "emergency" in distress.DANGER_MESSAGE
+    assert "trainer" in distress.CLEAR_MESSAGE and "000" in distress.DANGER_MESSAGE
+    assert "trainer" in distress.POSSIBLE_MESSAGE
     assert "emergency" not in distress.CLEAR_MESSAGE
 
 
