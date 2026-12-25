@@ -4,6 +4,7 @@ export type TurnDebug = Timings & {
   provider: string;
   memory_slip: string;
   labels: string;
+  distress: string;
   wpm: number | null;
   playback: "stream" | "full" | "";
   text_ms: number;
@@ -16,6 +17,7 @@ export function DebugPanel({ last, state }: { last: TurnDebug | null; state: Sta
   const rows: [string, number | string][] = last
     ? [
         ["Labels", last.labels],
+        ["Distress", last.distress],
         ["Words per minute", last.wpm ?? "–"],
         ["Trust / agitation", state ? `${state.trust} / ${state.agitation}` : "–"],
         ["Speech to text", `${last.stt_ms} ms`],

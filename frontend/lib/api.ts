@@ -16,7 +16,7 @@ export type Session = Partial<State> & { transcript: Line[] };
 export type Timings = { stt_ms: number; check_ms: number; llm_ms: number; total_ms: number };
 
 export type TurnResult = {
-  status: "ok" | "empty";
+  status: "ok" | "empty" | "distress";
   student_text: string;
   reply: string;
   audio_id: string;
@@ -25,6 +25,10 @@ export type TurnResult = {
   check_ok: boolean;
   memory_slip: string;
   words_per_minute: number | null;
+  distress: "none" | "possible" | "clear";
+  distress_source: string;
+  trainer_message: string; // fixed text, shown instead of Margaret's reply
+  trainer_audio: string; // pre-recorded, served from public/, so it plays even if TTS is down
   state: State | null;
   timings: Timings;
 };

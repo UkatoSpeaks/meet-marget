@@ -3,13 +3,28 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
 import { TalkButton, type Phase } from "@/components/TalkButton";
+import { TrainerMessage, trainerButton } from "@/components/TrainerMessage";
 import { Transcript } from "@/components/Transcript";
-import { audioUrl, health, OPENING_AUDIO, OPENING_LINE, sendTurn, TurnError, type Line, type State } from "@/lib/api";
+import {
+  audioUrl,
+  health,
+  OPENING_AUDIO,
+  OPENING_LINE,
+  sendTurn,
+  TurnError,
+  type Line,
+  type State,
+  type TurnResult,
+} from "@/lib/api";
 import { playReply, unlockAudio } from "@/lib/audio";
 import { micErrorMessage, MIN_RECORDING_MS, openMic, Recorder, type Recording } from "@/lib/recorder";
 
 type Server = "checking" | "waking" | "ready" | "offline";
 type Notice = { text: string; retry?: () => void };
+
+// Shown when the student chooses Stop at a pause. Like a clear stop, no scores follow.
+const STOPPED_TEXT =
+  "You've stopped the session. This kind of work can be hard. If anything is on your mind, your trainer is a good person to talk to.";
 
 // Timing helpers live outside the component; they only ever run in event handlers.
 const now = () => performance.now();
@@ -18,7 +33,9 @@ const noSubscribe = () => () => {};
 const readDebug = () => new URLSearchParams(window.location.search).get("debug") === "1";
 
 export default function Home() {
-  const [screen, setScreen] = useState<"start" | "conversation">("start");
+  const [screen, setScreen] = useState<"start" | "conversation" | "stopped">("start");
+  const [pause, setPause] = useState<string | null>(null); // possible distress: trainer's question
+  const [stoppedText, setStoppedText] = useState("");
   const [server, setServer] = useState<Server>("checking");
   const [phase, setPhase] = useState<Phase>("idle");
   const [lines, setLines] = useState<Line[]>([]);
@@ -56,6 +73,7 @@ export default function Home() {
       return setNotice({ text: micErrorMessage(err) });
     }
     setLines([{ role: "margaret", text: OPENING_LINE }]);
+    setPause(null);
     setState(null);
     setLastTurn(null);
     setScreen("conversation");
@@ -77,13 +95,31 @@ export default function Home() {
     return playReply(el, url);
   };
 
-  const end = () => {
+  const end = (next: "start" | "stopped" = "start") => {
     recorder.current?.close();
     recorder.current = null;
     audio.current?.pause();
     setPhase("idle");
     setNotice(null);
-    setScreen("start");
+    setPause(null);
+    setScreen(next);
+  };
+
+  /** The role-play steps aside. Margaret does not reply; the trainer voice speaks instead. */
+  const showDistress = (result: TurnResult) => {
+    if (result.distress === "clear") {
+      setStoppedText(result.trainer_message);
+      end("stopped");
+    } else {
+      setPause(result.trainer_message);
+    }
+    speak(result.trainer_audio).catch(() => setPhase("idle")); // the text is on screen either way
+  };
+
+  const continueSession = () => {
+    audio.current?.pause();
+    setPause(null);
+    setPhase("idle");
   };
 
   const press = () => {
@@ -113,6 +149,21 @@ export default function Home() {
         setPhase("idle");
         return setNotice({ text: "I didn't catch that. Hold the button and try again." });
       }
+      if (result.status === "distress") {
+        setLastTurn({
+          ...result.timings,
+          provider: "",
+          memory_slip: "",
+          labels: result.check_ok ? result.labels.join(", ") || "none" : "turn check failed",
+          distress: `${result.distress} (${result.distress_source})`,
+          wpm: result.words_per_minute,
+          playback: "",
+          text_ms: since(releasedAt.current),
+          first_audio_ms: 0,
+          done_ms: 0,
+        });
+        return showDistress(result);
+      }
       setLines((prev) => [
         ...prev,
         { role: "student", text: result.student_text },
@@ -125,6 +176,7 @@ export default function Home() {
         provider: result.llm_provider,
         memory_slip: result.memory_slip,
         labels: result.check_ok ? result.labels.join(", ") || "none" : "turn check failed",
+        distress: "none",
         wpm: result.words_per_minute,
         playback: "",
         text_ms: since(releasedAt.current),
@@ -184,21 +236,45 @@ export default function Home() {
             Start
           </button>
         </section>
+      ) : screen === "stopped" ? (
+        <TrainerMessage title="Role-play stopped" text={stoppedText}>
+          <button type="button" onClick={() => end("start")} className={`${trainerButton} bg-sky-900 text-white`}>
+            Back to start
+          </button>
+        </TrainerMessage>
       ) : (
         <section className="flex flex-1 flex-col gap-6">
           <div className="min-h-48 flex-1 overflow-y-auto rounded-lg border border-stone-300 p-4">
             <Transcript lines={lines} />
           </div>
-          <div className="flex flex-col items-center gap-4">
-            <TalkButton phase={phase} onPress={press} onRelease={release} />
-            <button
-              type="button"
-              onClick={end}
-              className="rounded-lg border-2 border-stone-700 px-5 py-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
-            >
-              End session
-            </button>
-          </div>
+          {pause ? (
+            <TrainerMessage title="Role-play paused" text={pause}>
+              <button type="button" onClick={continueSession} className={`${trainerButton} bg-sky-900 text-white`}>
+                Continue
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStoppedText(STOPPED_TEXT);
+                  end("stopped");
+                }}
+                className={`${trainerButton} border-2 border-sky-900`}
+              >
+                Stop
+              </button>
+            </TrainerMessage>
+          ) : (
+            <div className="flex flex-col items-center gap-4">
+              <TalkButton phase={phase} onPress={press} onRelease={release} />
+              <button
+                type="button"
+                onClick={() => end()}
+                className="rounded-lg border-2 border-stone-700 px-5 py-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
+              >
+                End session
+              </button>
+            </div>
+          )}
         </section>
       )}
 
