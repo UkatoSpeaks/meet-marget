@@ -1,5 +1,7 @@
 from app.state_rules import (
     EFFECTS,
+    TRUST_DOWN,
+    TRUST_UP,
     START_AGITATION,
     START_TRUST,
     apply,
@@ -15,7 +17,7 @@ def _apply(labels, trust=START_TRUST, agitation=START_AGITATION, counts=None, **
 def test_every_label_in_the_table_moves_both_scores():
     for label, (t, a) in EFFECTS.items():
         trust, agitation, _ = _apply([label], trust=50, agitation=50)
-        assert (trust - 50, agitation - 50) == (t, a), label
+        assert (trust - 50, agitation - 50) == (max(-TRUST_DOWN, min(TRUST_UP, t)), a), label
 
 
 def test_label_counts_once_per_turn():
@@ -33,10 +35,16 @@ def test_positive_label_gives_half_from_third_use():
     trust, agitation = 40, 50
     gains = []
     for _ in range(4):
-        new_trust, agitation, counts = apply(trust, agitation, counts, ["offered_choice"])
+        new_trust, agitation, counts = apply(trust, agitation, counts, ["asked_open_question"])
         gains.append(new_trust - trust)
         trust = new_trust
-    assert gains == [12, 12, 6, 6]
+    assert gains == [5, 5, 2, 2]
+
+
+def test_apology_gives_half_from_second_use():
+    t1, a1, counts = _apply(["apologised"], trust=20, agitation=60)
+    assert (t1, a1) == (30, 48)
+    assert apply(t1, a1, counts, ["apologised"])[:2] == (35, 42)
 
 
 def test_negative_label_never_halves():
@@ -44,11 +52,12 @@ def test_negative_label_never_halves():
     assert _apply(["rushed"], trust=50, agitation=50, counts=counts)[:2] == (40, 62)
 
 
-def test_change_per_turn_capped_at_25_each_way():
+def test_trust_capped_up_10_down_15_agitation_25_each_way():
     good = ["acknowledged_feeling", "offered_choice", "accepted_refusal", "asked_consent"]
-    assert _apply(good, trust=50, agitation=50)[:2] == (75, 25)
+    assert _apply(good, trust=50, agitation=50)[:2] == (60, 25)
     bad = ["ordered_or_threatened", "lied_or_tricked", "dismissed_feeling"]
-    assert _apply(bad, trust=50, agitation=50)[:2] == (25, 75)
+    assert _apply(bad, trust=50, agitation=50)[:2] == (35, 75)
+    assert _apply(["showed_interest"], trust=50, agitation=50)[:2] == (55, 47)
 
 
 def test_scores_stay_between_0_and_100():

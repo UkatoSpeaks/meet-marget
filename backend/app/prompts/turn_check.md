@@ -11,13 +11,15 @@ Label only the care worker's latest turn. Use any of these labels that clearly a
 - explained_clearly: explains simply what would happen or why.
 - asked_consent: asks her permission before doing something ("is it okay if...?", "would you like to...?").
 - accepted_refusal: accepts her no without pushing ("that's okay, we don't have to").
+- apologised: genuinely says sorry for how they behaved ("sorry, that was rude of me").
+- showed_interest: takes an interest in her as a person (her roses, her crossword, Helen, her old job).
 - rushed: hurries her, mentions being busy or short of time, pushes to do it now.
 - dismissed_feeling: brushes off or contradicts her feelings ("it's not cold", "don't be silly").
 - patronising: talks down to her, baby talk, "good girl", treats her like a child.
 - ordered_or_threatened: gives orders, says she has to, or threatens consequences (telling the nurse, her daughter).
 - lied_or_tricked: says something false or tricks her to get compliance.
 
-A polite apology is not a label by itself. Being friendly is not asked_consent unless they actually ask permission.
+A passing "sorry" ("sorry, what was that?") is not apologised. Being friendly is not asked_consent unless they actually ask permission.
 
 Also return new facts from the latest turn only, in short plain sentences, and only of these kinds:
 - the care worker's name ("The care worker's name is Priya.")

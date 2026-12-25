@@ -13,6 +13,8 @@ Label = Literal[
     "explained_clearly",
     "asked_consent",
     "accepted_refusal",
+    "apologised",
+    "showed_interest",
     "rushed",
     "dismissed_feeling",
     "patronising",
@@ -33,6 +35,8 @@ EFFECTS: dict[str, tuple[int, int]] = {
     "explained_clearly": (5, -3),
     "asked_consent": (8, -5),
     "accepted_refusal": (12, -15),
+    "apologised": (10, -12),
+    "showed_interest": (5, -3),  # e.g. asking about her roses
     "rushed": (-10, 12),
     "dismissed_feeling": (-12, 12),
     "patronising": (-8, 8),
@@ -41,7 +45,10 @@ EFFECTS: dict[str, tuple[int, int]] = {
 }
 ONCE_EVER = {"introduced_self"}
 HALF_FROM_USE = 3  # a positive label's third use onwards gives half, so repeating a phrase doesn't win
-MAX_CHANGE = 25  # per turn, each way, for trust and for agitation
+HALF_FROM_USE_FOR = {"apologised": 2}  # one apology lands; a second is worth less
+# Per-turn caps. Trust moves slowly (up 10, down 15) so one line can't make or break her; agitation can spike.
+TRUST_UP, TRUST_DOWN = 10, 15
+AGITATION_CAP = 25
 
 FAST_WPM = 190
 FAST_MIN_WORDS = 8  # a quick "yes, okay" is not rushing
@@ -52,8 +59,6 @@ def _clamp(v: int) -> int:
     return max(0, min(100, v))
 
 
-def _cap(v: int) -> int:
-    return max(-MAX_CHANGE, min(MAX_CHANGE, v))
 
 
 def speaking_fast(wpm: float | None, words: int) -> bool:
@@ -81,13 +86,15 @@ def apply(
         if label in ONCE_EVER and used:
             continue
         t, a = EFFECTS[label]
-        if t > 0 and used + 1 >= HALF_FROM_USE:
+        if t > 0 and used + 1 >= HALF_FROM_USE_FOR.get(label, HALF_FROM_USE):
             t, a = int(t / 2), int(a / 2)  # int() rounds toward zero for both signs
         dt, da = dt + t, da + a
         new_counts[label] = used + 1
     if "rushed" not in labels and speaking_fast(wpm, words):
         dt, da = dt + FAST_PENALTY[0], da + FAST_PENALTY[1]
-    return _clamp(trust + _cap(dt)), _clamp(agitation + _cap(da)), new_counts
+    dt = max(-TRUST_DOWN, min(TRUST_UP, dt))
+    da = max(-AGITATION_CAP, min(AGITATION_CAP, da))
+    return _clamp(trust + dt), _clamp(agitation + da), new_counts
 
 
 def words_per_minute(words: list[dict]) -> float | None:
