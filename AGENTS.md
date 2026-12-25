@@ -181,6 +181,15 @@ Rules:
 - Never say that a trainer has been contacted. The app does not contact anyone.
 - After a `clear` stop, show no scores. Show a short supportive message.
 
+How it is built (Phase 4):
+
+- The turn check JSON also returns `distress` and `danger` (self-harm, not wanting to live, being unsafe), so there is no extra LLM call. `distress.py` holds the phrase lists and the combining rule. The phrase lists match only the student speaking about themselves ("I can't breathe"), so lines about Margaret ("you seem scared") do not trigger them. Danger from either check is always `clear` and adds the emergency services line.
+- On `possible` or `clear`, the turn stops before Margaret: no reply, no state change, and the student's line is not added to her transcript.
+- `possible`: a pause panel replaces the talk button, with Continue and Stop. Stop goes to the stopped screen with a short supportive message.
+- `clear`: the stopped screen, with "Back to start".
+- The three fixed messages live in `distress.py` and are pre-recorded in `TRAINER_VOICE` as `frontend/public/trainer-*.mp3` (`uv run python -m scripts.voice_samples trainer`), so they play at once and work when text-to-speech is down. Re-record them whenever the text or `TRAINER_VOICE` changes.
+- The trainer messages use a cool slate-blue panel labelled "Not Margaret", unlike Margaret's warm stone and amber.
+
 ## Feedback report
 
 - Three sections: communication, consent, dignity. Each has a rating (Strong, Developing or Needs work), one thing done well and one thing to try next.
