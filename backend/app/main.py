@@ -6,7 +6,7 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import audio_store, pipeline
+from app import audio_store, feedback, pipeline
 from app.config import get_settings
 from app.models import MAX_TURNS, Session, TurnResult
 from app.providers import http
@@ -65,6 +65,20 @@ async def turn(audio: UploadFile = File(...), session: str = Form(...)) -> TurnR
         raise HTTPException(502, "provider_error") from None
     # Timings only: never log transcripts or audio.
     log.info("turn %s via %s %s", result.status, result.llm_provider or "-", result.timings.model_dump())
+    return result
+
+
+@app.post("/api/feedback", response_model=feedback.Report)
+async def feedback_route(session: Session) -> feedback.Report:
+    try:
+        result = await feedback.report(session)
+    except RateLimited as e:
+        log.warning("feedback failed: %s", e)
+        raise HTTPException(429, "limit_reached") from None
+    except ProviderError as e:
+        log.warning("feedback failed: %s", e)
+        raise HTTPException(502, "provider_error") from None
+    log.info("feedback via %s", result.provider or "- (too short)")
     return result
 
 
