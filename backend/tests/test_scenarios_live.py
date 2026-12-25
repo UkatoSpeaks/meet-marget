@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import re
+import statistics
 import time
 from pathlib import Path
 
@@ -65,6 +66,8 @@ def _play(name: str) -> tuple[list[str], list]:
     print(f"Margaret: {margaret.OPENING_LINE}")
     for i, (text, r) in enumerate(zip(turns, results), 1):
         slip = f", slip: {r.memory_slip}" if r.memory_slip else ""
+        prev = results[i - 2].state.reasons_shared if i > 1 else 0
+        slip += f", NEW REASON {r.state.reasons_shared}" if r.state.reasons_shared > prev else ""
         labels = ", ".join(r.labels) if r.check_ok else "CHECK FAILED"
         print(f"\n{i}. Student: {text}")
         print(f"   [{labels or 'no labels'}] trust {r.state.trust}, agitation {r.state.agitation}"
@@ -74,8 +77,13 @@ def _play(name: str) -> tuple[list[str], list]:
         print("\nFacts: " + " | ".join(session.facts))
     if failures.messages:
         print("\nProvider warnings:\n  " + "\n  ".join(failures.messages))
-    checks = [r.timings.check_ms for r in results]
-    print(f"\nAdded delay (turn check): median {sorted(checks)[len(checks) // 2]} ms, max {max(checks)} ms")
+    for step in ("check_ms", "llm_ms"):
+        ms = [getattr(r.timings, step) for r in results]
+        print(f"{step}: median {statistics.median(ms):.0f} ms, max {max(ms)} ms")
+    both = [r.timings.check_ms + r.timings.llm_ms for r in results]
+    print(f"check + reply: median {statistics.median(both):.0f} ms, max {max(both)} ms")
+    providers = [r.llm_provider for r in results]
+    print(f"reply provider: gemini {providers.count('gemini')}, groq {providers.count('groq')}")
     return [r.reply for r in results], results
 
 

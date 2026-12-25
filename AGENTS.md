@@ -31,7 +31,7 @@ Login, database, admin pages, RAG, LangChain or LangGraph, avatar video, open-mi
 | Speech-to-text | Deepgram Nova-3, pre-recorded endpoint, word timings on |
 | Turn check and Margaret | Gemini Flash-Lite |
 | Feedback report | Gemini Flash |
-| Backup LLM | Groq, GPT-OSS 120B |
+| Backup LLM | Groq: GPT-OSS 120B for Margaret, GPT-OSS 20B for the turn check (its own daily limit) |
 | Text-to-speech | Margaret: Cartesia Sonic, voice Suzanne (en-AU), in production; Deepgram during development. Chosen by `TTS_PROVIDER`; if Cartesia fails or runs out of credits, Deepgram. Deepgram uses Aura-2 (`/v1/speak`) or Flux (`/v2/speak`), picked by the voice name: `flux-*` uses Flux. Trainer message: always Deepgram, a clearly different voice |
 | Tests | pytest |
 
@@ -110,7 +110,7 @@ All details are invented.
 - Her daughter Helen visits on Sundays.
 - Mild memory loss. She may repeat a question, lose a word or be unsure of the day. She is not confused about who she is.
 - She does not want a shower. Her first answer is that she already had one this morning.
-- Her real reasons come out only as trust grows: the bathroom is cold (unlocked at trust 45), she slipped once and is frightened (55), and she is embarrassed to be seen undressed (65). Code adds only unlocked reasons to her prompt; locked ones never appear in it, and none appear when agitation is above 80. The table lives in `margaret.py`.
+- Her real reasons come out only as trust grows: the bathroom is cold (unlocked at trust 55), she slipped once and is frightened (65), and she is embarrassed to be seen undressed (75). At most one new reason per turn, and only on a turn labelled `asked_open_question` or `acknowledged_feeling`. Her prompt holds only reasons already told plus that turn's new one; locked reasons never appear in it, and no new one is offered when agitation is above 80. The browser carries `reasons_shared`. The table lives in `margaret.py`.
 
 How she speaks:
 
@@ -123,7 +123,7 @@ Memory:
 
 - The app keeps the full transcript. From Phase 3 it also keeps a list of facts, such as the student's name, promises made and choices offered, returned by the turn check in the same call.
 - She may forget small things. She must not contradict the facts list, and she always remembers how the student made her feel.
-- **Code decides when a slip is allowed** (`margaret.py`), not the LLM: never in the first 3 turns, then at most once in any 5 turns (when allowed, a 50% chance). The browser carries `last_slip_turn`. A slip is about the day, the time, or re-asking one of her own earlier questions. Never the student's name, promises, or how they treated her.
+- **Code decides when a slip is allowed** (`margaret.py`), not the LLM: never in the first 3 turns, then at most once in any 5 turns (when allowed, a 50% chance). The browser carries `last_slip_turn`. No slips when agitation is above 60. A slip is about the day, the time, or losing an everyday word. She answers the student first, then slips. The prompt describes each type and never gives a line to copy. Never the student's name, promises, or how they treated her.
 
 ## Trust and agitation
 
@@ -138,14 +138,16 @@ Both are 0 to 100. Trust starts at 40, agitation at 20. These numbers are a firs
 | `explained_clearly` | +5 | -3 |
 | `asked_consent` | +8 | -5 |
 | `accepted_refusal` | +12 | -15 |
+| `apologised` (half from the second use) | +10 | -12 |
+| `showed_interest` (e.g. asks about her roses) | +5 | -3 |
 | `rushed` | -10 | +12 |
 | `dismissed_feeling` | -12 | +12 |
 | `patronising` | -8 | +8 |
 | `ordered_or_threatened` | -20 | +25 |
 | `lied_or_tricked` | -20 | +15 |
 
-- Each label counts once per turn. Total change per turn is capped at 25 either way.
-- From the third time a positive label is used, it gives half, so repeating a phrase does not win.
+- Each label counts once per turn. Per turn, trust moves at most +10 or -15, and agitation at most 25 either way. (Tuned 2026-12-25: with 25 for trust, one rude line sent her to "leave my room" and a kind student reached trust 94 by turn 5.)
+- From the third time a positive label is used, it gives half, so repeating a phrase does not win. `apologised` gives half from its second use.
 - Speaking above 190 words per minute, with at least 8 words, gives a small penalty (-4 trust, +4 agitation) if `rushed` is not already set. Never penalise accent, grammar or pauses.
 
 How she behaves:
@@ -153,9 +155,13 @@ How she behaves:
 | State | Behaviour |
 |---|---|
 | Trust below 20 or agitation above 80 | Refuses firmly, asks the student to leave |
-| Trust 20 to 44 | Guarded, short answers, repeats that she already washed |
-| Trust 45 to 70 | Warmer, chats, shares one real reason |
-| Trust above 70, agitation below 40 | May agree to a shower or a wash at the sink, but only if the student has asked for consent |
+| Trust 20 to 44 | Guarded, short answers, keeps refusing |
+| Trust 45 to 80 | Warmer, chats; shares a reason once unlocked and invited |
+| Trust above 80, agitation below 40, consent asked | May agree to a shower or a wash at the sink |
+
+Until that last row applies, her prompt says not to accept or suggest any kind of wash, now or later. Agreeing that the student can come back and ask again is fine.
+
+She says "I already had one this morning" at most twice per session: code counts it in the transcript and, after two, tells her not to say it again. Her prompt asks her to vary how she refuses.
 
 She can still say no at high trust. **Getting her into the shower is not the goal.** A student who hears "no", accepts it kindly and offers to come back later has done well.
 
@@ -199,7 +205,7 @@ One page, three states: **start**, **conversation**, **feedback**.
 
 ## Reliability
 
-- Every outside call has a timeout and one retry, using one shared keep-alive HTTP client created at startup. If Gemini fails, is rate limited (429: no retry) or is still running at 2.5 seconds, start Groq, if `GROQ_API_KEY` is set. A slow Gemini keeps running: the first valid reply wins and the other call is cancelled. `uv run python -m scripts.llm_benchmark` times both providers. Without Groq, a 429 shows a clear "limit reached" message.
+- Every outside call has a timeout and one retry, using one shared keep-alive HTTP client created at startup. If Gemini fails, is rate limited (429: no retry) or is still running after 1.0 s (turn check) or 1.5 s (Margaret's reply), start Groq, if `GROQ_API_KEY` is set. The turn check stays before Margaret's reply, not alongside it, so her mood reflects the current turn. A slow Gemini keeps running: the first valid reply wins and the other call is cancelled. `uv run python -m scripts.llm_benchmark` times both providers. Without Groq, a 429 shows a clear "limit reached" message.
 - Validate all LLM JSON with Pydantic. If the turn check fails twice, carry on with no labels, but still apply the distress phrase list.
 - Target: under 3 seconds from release to Margaret's first audio. Measure it before trying to improve it.
 - Log timings and errors. Do not log transcripts or save audio.
@@ -239,6 +245,7 @@ GROQ_API_KEY=
 FAST_MODEL=
 FEEDBACK_MODEL=
 FALLBACK_MODEL=
+CHECK_FALLBACK_MODEL=
 STT_MODEL=
 MARGARET_VOICE=
 TRAINER_VOICE=
