@@ -1,6 +1,7 @@
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type Line = { role: "student" | "margaret"; text: string };
+// Student lines keep their turn labels so the feedback report can use them.
+export type Line = { role: "student" | "margaret"; text: string; labels?: string[] };
 /** Code-owned state the server returns each turn. Sent back as-is; never shown to the student. */
 export type State = {
   trust: number;
@@ -54,6 +55,39 @@ export async function health(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export type Section = {
+  rating: "Strong" | "Developing" | "Needs work" | "Not enough to judge";
+  done_well: string;
+  try_next: string;
+  quote: string;
+};
+
+export type Report = {
+  enough: boolean;
+  message: string;
+  communication: Section | null;
+  consent: Section | null;
+  dignity: Section | null;
+  disclaimer: string;
+};
+
+export async function getFeedback(session: Session): Promise<Report> {
+  let r: Response;
+  try {
+    r = await fetch(`${API}/api/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(session),
+    });
+  } catch {
+    throw new TurnError("Can't reach the server. Wait a moment and try again.");
+  }
+  if (r.ok) return r.json();
+  if (r.status === 429)
+    throw new TurnError("The AI service's free usage limit has been reached. Wait a minute, then try again.");
+  throw new TurnError("Something went wrong writing your feedback. Try again.");
 }
 
 export async function sendTurn(audio: Blob, session: Session): Promise<TurnResult> {

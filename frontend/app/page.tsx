@@ -2,17 +2,20 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
+import { FeedbackReport } from "@/components/FeedbackReport";
 import { TalkButton, type Phase } from "@/components/TalkButton";
 import { TrainerMessage, trainerButton } from "@/components/TrainerMessage";
 import { Transcript } from "@/components/Transcript";
 import {
   audioUrl,
+  getFeedback,
   health,
   OPENING_AUDIO,
   OPENING_LINE,
   sendTurn,
   TurnError,
   type Line,
+  type Report,
   type State,
   type TurnResult,
 } from "@/lib/api";
@@ -33,7 +36,8 @@ const noSubscribe = () => () => {};
 const readDebug = () => new URLSearchParams(window.location.search).get("debug") === "1";
 
 export default function Home() {
-  const [screen, setScreen] = useState<"start" | "conversation" | "stopped">("start");
+  const [screen, setScreen] = useState<"start" | "conversation" | "stopped" | "feedback">("start");
+  const [report, setReport] = useState<Report | null>(null);
   const [pause, setPause] = useState<string | null>(null); // possible distress: trainer's question
   const [stoppedText, setStoppedText] = useState("");
   const [server, setServer] = useState<Server>("checking");
@@ -95,7 +99,7 @@ export default function Home() {
     return playReply(el, url);
   };
 
-  const end = (next: "start" | "stopped" = "start") => {
+  const end = (next: "start" | "stopped" | "feedback" = "start") => {
     recorder.current?.close();
     recorder.current = null;
     audio.current?.pause();
@@ -114,6 +118,23 @@ export default function Home() {
       setPause(result.trainer_message);
     }
     speak(result.trainer_audio).catch(() => setPhase("idle")); // the text is on screen either way
+  };
+
+  // `lines` and `state` are fixed for the session once it ends, so a retry sends the same thing.
+  const loadFeedback = async () => {
+    setNotice(null);
+    setReport(null);
+    try {
+      setReport(await getFeedback({ ...state, transcript: lines }));
+    } catch (err) {
+      const e = err instanceof TurnError ? err : new TurnError("Something went wrong writing your feedback.");
+      setNotice({ text: e.message, retry: loadFeedback });
+    }
+  };
+
+  const finish = () => {
+    end("feedback");
+    loadFeedback();
   };
 
   const continueSession = () => {
@@ -166,7 +187,7 @@ export default function Home() {
       }
       setLines((prev) => [
         ...prev,
-        { role: "student", text: result.student_text },
+        { role: "student", text: result.student_text, labels: result.labels },
         { role: "margaret", text: result.reply },
       ]);
       if (result.state) setState(result.state);
@@ -236,6 +257,18 @@ export default function Home() {
             Start
           </button>
         </section>
+      ) : screen === "feedback" ? (
+        <section className="flex flex-col gap-5" aria-live="polite">
+          <h2 className="text-2xl font-semibold">Your feedback</h2>
+          {report ? <FeedbackReport report={report} /> : !notice && <p>Writing your feedback…</p>}
+          <button
+            type="button"
+            onClick={start}
+            className="self-start rounded-lg bg-amber-800 px-8 py-4 text-xl font-semibold text-white hover:bg-amber-900 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
+          >
+            Try again with Margaret
+          </button>
+        </section>
       ) : screen === "stopped" ? (
         <TrainerMessage title="Role-play stopped" text={stoppedText}>
           <button type="button" onClick={() => end("start")} className={`${trainerButton} bg-sky-900 text-white`}>
@@ -268,7 +301,7 @@ export default function Home() {
               <TalkButton phase={phase} onPress={press} onRelease={release} />
               <button
                 type="button"
-                onClick={() => end()}
+                onClick={finish}
                 className="rounded-lg border-2 border-stone-700 px-5 py-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
               >
                 End session
