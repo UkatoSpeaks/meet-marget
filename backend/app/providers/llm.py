@@ -15,7 +15,14 @@ class LimitReached(RateLimited):
     """Gemini is rate limited and there is no Groq key to fall back on."""
 
 
-async def _gemini(system: str, lines: list[Line], model: str, json_mode: bool = False) -> str:
+async def _gemini(
+    system: str,
+    lines: list[Line],
+    model: str,
+    json_mode: bool = False,
+    max_tokens: int = 300,
+    thinking: str = "MINIMAL",  # lowest the 3.5 models allow; 3.8 Flash rejects it (400), so feedback passes LOW
+) -> str:
     s = get_settings()
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
@@ -24,8 +31,8 @@ async def _gemini(system: str, lines: list[Line], model: str, json_mode: bool = 
             for l in lines
         ],
         "generationConfig": {
-            "maxOutputTokens": 300,
-            "thinkingConfig": {"thinkingLevel": "MINIMAL"},  # lowest the 3.5 models allow
+            "maxOutputTokens": max_tokens,
+            "thinkingConfig": {"thinkingLevel": thinking},
             **({"responseMimeType": "application/json"} if json_mode else {}),
         },
     }
@@ -45,7 +52,9 @@ async def _gemini(system: str, lines: list[Line], model: str, json_mode: bool = 
     return text
 
 
-async def _groq(system: str, lines: list[Line], json_mode: bool = False, model: str | None = None) -> str:
+async def _groq(
+    system: str, lines: list[Line], json_mode: bool = False, model: str | None = None, max_tokens: int = 512
+) -> str:
     s = get_settings()
     assert s.groq_api_key is not None
     messages = [{"role": "system", "content": system}] + [
@@ -60,7 +69,7 @@ async def _groq(system: str, lines: list[Line], json_mode: bool = False, model: 
             "messages": messages,
             "reasoning_effort": "low",
             "include_reasoning": False,
-            "max_completion_tokens": 512,  # reasoning tokens count against this
+            "max_completion_tokens": max_tokens,  # reasoning tokens count against this
             **({"response_format": {"type": "json_object"}} if json_mode else {}),
         },
     )

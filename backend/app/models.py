@@ -13,6 +13,13 @@ MAX_FACT_CHARS = 200
 class Line(BaseModel):
     role: Literal["student", "margaret"]
     text: str = Field(max_length=MAX_LINE_CHARS)
+    # Student lines carry their turn check labels, so the feedback report can use them.
+    labels: list[str] = Field(default_factory=list, max_length=len(LABELS))
+
+    @field_validator("labels")
+    @classmethod
+    def known_labels(cls, v: list[str]) -> list[str]:
+        return [l for l in v if l in LABELS]
 
 
 class State(BaseModel):
