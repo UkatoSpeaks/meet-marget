@@ -42,8 +42,9 @@ export function DebugPanel({ last, state, cost, credits }: Props) {
       ]
     : [];
   return (
-    <aside className="rounded-lg border border-stone-400 p-4 font-mono text-sm" aria-label="Debug timings">
-      <h2 className="mb-2 font-semibold">Debug: last turn</h2>
+    <details className="mx-auto w-full max-w-5xl px-4 pb-4 font-mono text-sm text-muted">
+      <summary className="cursor-pointer">Debug</summary>
+      <h2 className="mt-2 mb-2 font-semibold">Last turn</h2>
       {last ? (
         <dl className="grid grid-cols-2 gap-1">
           {rows.map(([k, v]) => (
@@ -96,6 +97,6 @@ export function DebugPanel({ last, state, cost, credits }: Props) {
           </ul>
         </>
       )}
-    </aside>
+    </details>
   );
 }

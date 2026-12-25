@@ -1,21 +1,41 @@
 @import "tailwindcss";
 
-:root {
-  --background: #fbf8f3;
-  --foreground: #171717;
+/* Colours checked for WCAG AA; ratios are in the Phase 6 notes. */
+@theme {
+  --color-wall: #dde5d6;
+  --color-surface: #faf8f3;
+  --color-ink: #1c2620;
+  --color-muted: #4b5a50;
+  --color-line: #7d8c80;
+  --color-rose: #9e3b52;
+  --color-rose-dark: #84304a;
+  --color-rose-deep: #6e2238;
+  --color-rose-soft: #e7c9cf;
+  --color-moss: #3d5a48;
+  --color-dash: #5e7064;
+  --color-trainer: #2e4a66;
+  --color-trainer-bg: #ebf0f6;
+  --color-trainer-ink: #152536;
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html {
+  font-size: 18px; /* so 1rem body text is 18px */
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-wall);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 3px;
+}
+
+/* Headings receive focus on screen changes for screen readers; they are not controls. */
+[data-screen-heading]:focus {
+  outline: none;
 }
 
 /* Long-press on touch screens must hold the button, not select text or open a menu. */
@@ -24,4 +44,25 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.listening-ring {
+  box-shadow: 0 0 0 8px var(--color-rose-soft), 0 0 0 11px var(--color-rose);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    box-shadow: 0 0 0 12px var(--color-rose-soft), 0 0 0 15px var(--color-rose);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

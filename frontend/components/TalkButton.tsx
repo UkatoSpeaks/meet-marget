@@ -6,7 +6,7 @@ export type Phase = "idle" | "listening" | "thinking" | "speaking";
 
 const LABEL: Record<Phase, string> = {
   idle: "Hold to talk",
-  listening: "Listening… release to send",
+  listening: "Listening… let go to send",
   thinking: "Margaret is thinking…",
   speaking: "Margaret is speaking…",
 };
@@ -77,15 +77,18 @@ export function TalkButton({ phase, onPress, onRelease }: Props) {
       onPointerCancel={release}
       onLostPointerCapture={release}
       onContextMenu={(e) => e.preventDefault()}
-      className={`talk-button h-44 w-44 rounded-full text-xl font-semibold transition-colors focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800 ${
+      className={`talk-button flex h-36 w-36 shrink-0 flex-col items-center justify-center gap-1 rounded-full px-4 text-center text-lg leading-snug font-bold sm:h-44 sm:w-44 sm:text-xl ${
         phase === "listening"
-          ? "bg-red-800 text-white"
-          : disabled
-            ? "bg-stone-300 text-stone-700"
-            : "bg-amber-800 text-white hover:bg-amber-900"
+          ? "listening-ring bg-rose-deep text-white"
+          : phase === "thinking"
+            ? "border-4 border-dashed border-dash bg-surface text-ink"
+            : phase === "speaking"
+              ? "bg-moss text-white"
+              : "bg-rose text-white hover:bg-rose-dark"
       }`}
     >
       <span aria-live="polite">{LABEL[phase]}</span>
+      {phase === "idle" && <span className="hidden text-base font-normal sm:block">or hold the space bar</span>}
     </button>
   );
 }

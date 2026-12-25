@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
 import { FeedbackReport } from "@/components/FeedbackReport";
 import { TalkButton, type Phase } from "@/components/TalkButton";
 import { TrainerMessage, trainerButton } from "@/components/TrainerMessage";
+import { Room } from "@/components/Room";
 import { Transcript } from "@/components/Transcript";
 import {
   audioUrl,
@@ -42,6 +43,7 @@ export default function Home() {
   const [report, setReport] = useState<Report | null>(null);
   const [pause, setPause] = useState<string | null>(null); // possible distress: trainer's question
   const [stoppedText, setStoppedText] = useState("");
+  const [danger, setDanger] = useState(false); // the stop mentions harm: show 000 large
   const [server, setServer] = useState<Server>("checking");
   const [phase, setPhase] = useState<Phase>("idle");
   const [lines, setLines] = useState<Line[]>([]);
@@ -63,6 +65,18 @@ export default function Home() {
   const recorder = useRef<Recorder | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const releasedAt = useRef(0);
+  // Bumped when a session ends, so a turn still in flight can't speak over the feedback screen.
+  const sessionId = useRef(0);
+  const firstScreen = useRef(true);
+
+  // Screen readers announce the new screen when its heading takes focus. Not on first load.
+  useEffect(() => {
+    if (firstScreen.current) {
+      firstScreen.current = false;
+      return;
+    }
+    document.querySelector<HTMLElement>("[data-screen-heading]")?.focus();
+  }, [screen]);
 
   // Wake the Render server on page load; free instances can take ~a minute to start.
   const wake = async () => {
@@ -117,6 +131,7 @@ export default function Home() {
   };
 
   const end = (next: "start" | "stopped" | "feedback" = "start") => {
+    sessionId.current++;
     recorder.current?.close();
     recorder.current = null;
     audio.current?.pause();
@@ -130,6 +145,7 @@ export default function Home() {
   const showDistress = (result: TurnResult) => {
     if (result.distress === "clear") {
       setStoppedText(result.trainer_message);
+      setDanger(result.trainer_audio === "/trainer-danger.mp3");
       end("stopped");
     } else {
       setPause(result.trainer_message);
@@ -170,8 +186,9 @@ export default function Home() {
   };
 
   const release = async () => {
+    const id = sessionId.current;
     const rec = await recorder.current?.stop();
-    if (!rec) return;
+    if (!rec || id !== sessionId.current) return;
     if (rec.ms < MIN_RECORDING_MS) {
       setPhase("idle");
       return setNotice({ text: "That was too short. Hold the button down the whole time you're speaking." });
@@ -182,10 +199,12 @@ export default function Home() {
 
   // `lines` is read at call time, and only updated on success, so a retry never repeats the student's line.
   const submit = async (rec: Recording) => {
+    const id = sessionId.current;
     setPhase("thinking");
     setNotice(null);
     try {
       const result = await sendTurn(rec.blob, { ...state, transcript: lines });
+      if (id !== sessionId.current) return; // ended while thinking
       addCost(result.cost);
       if (result.status === "empty") {
         setPhase("idle");
@@ -238,130 +257,208 @@ export default function Home() {
         setNotice({ text: "Margaret's reply couldn't play. Check your volume and read her reply above." });
       }
     } catch (err) {
+      if (id !== sessionId.current) return;
       setPhase("idle");
       const e = err instanceof TurnError ? err : new TurnError("Something went wrong. Try again.");
       setNotice({ text: e.message, retry: e.retryable ? () => submit(rec) : undefined });
     }
   };
 
+  const notices = notice && <NoticeBox notice={notice} />;
+
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-5 py-8 text-lg text-stone-900">
+    <>
       <audio ref={audio} hidden />
-      <h1 className="text-3xl font-semibold">Meet Margaret</h1>
-
-      {screen === "start" ? (
-        <section className="flex flex-col gap-4">
-          <p>
-            Margaret Ellis is 82 and lives in an aged care home. She has mild memory loss, and today she does not want
-            a shower. Talk with her as you would on a shift.
-          </p>
-          <p>
-            Hold the button (or the space bar) while you speak, then let go. Margaret will answer out loud.
-          </p>
-          <p className="text-base text-stone-700">
-            Margaret is fictional. Your recordings are sent to outside AI services to be transcribed and answered, and
-            are not saved.
-          </p>
-          <ServerStatus
-            server={server}
-            onRetry={() => {
-              setServer("checking");
-              wake();
-            }}
-          />
-          <button
-            type="button"
-            onClick={start}
-            disabled={server !== "ready"}
-            className="self-start rounded-lg bg-amber-800 px-8 py-4 text-xl font-semibold text-white hover:bg-amber-900 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800 disabled:bg-stone-300 disabled:text-stone-700"
-          >
-            Start
-          </button>
-        </section>
-      ) : screen === "feedback" ? (
-        <section className="flex flex-col gap-5" aria-live="polite">
-          <h2 className="text-2xl font-semibold">Your feedback</h2>
-          {report ? <FeedbackReport report={report} /> : !notice && <p>Writing your feedback…</p>}
-          <button
-            type="button"
-            onClick={start}
-            className="self-start rounded-lg bg-amber-800 px-8 py-4 text-xl font-semibold text-white hover:bg-amber-900 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
-          >
-            Try again with Margaret
-          </button>
-        </section>
-      ) : screen === "stopped" ? (
-        <TrainerMessage title="Role-play stopped" text={stoppedText}>
-          <button type="button" onClick={() => end("start")} className={`${trainerButton} bg-sky-900 text-white`}>
-            Back to start
-          </button>
-        </TrainerMessage>
-      ) : (
-        <section className="flex flex-1 flex-col gap-6">
-          <div className="min-h-48 flex-1 overflow-y-auto rounded-lg border border-stone-300 p-4">
-            <Transcript lines={lines} />
-          </div>
-          {pause ? (
-            <TrainerMessage title="Role-play paused" text={pause}>
-              <button type="button" onClick={continueSession} className={`${trainerButton} bg-sky-900 text-white`}>
-                Continue
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStoppedText(STOPPED_TEXT);
-                  end("stopped");
-                }}
-                className={`${trainerButton} border-2 border-sky-900`}
+      {screen === "conversation" ? (
+        // Fixed to the viewport so the talk button never scrolls away; only the transcript scrolls.
+        <main className="mx-auto flex h-dvh w-full max-w-5xl flex-col px-4 py-3 sm:px-6 sm:py-5">
+          <header className="flex items-center justify-between gap-2 pb-3">
+            <h1 tabIndex={-1} data-screen-heading className="text-base font-bold sm:text-xl">
+              Talking with Margaret
+            </h1>
+            <button type="button" onClick={finish} className={quietLink}>
+              End session
+            </button>
+          </header>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:gap-6">
+            <Room
+              className={`mx-auto h-24 w-auto shrink-0 rounded-lg sm:h-40 ${pause ? "hidden lg:block" : ""} lg:mx-0 lg:h-auto lg:w-2/5 lg:self-start`}
+            />
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <div
+                tabIndex={0}
+                aria-label="Conversation"
+                className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-surface p-4 sm:p-5"
               >
-                Stop
-              </button>
-            </TrainerMessage>
-          ) : (
-            <div className="flex flex-col items-center gap-4">
-              <TalkButton phase={phase} onPress={press} onRelease={release} />
-              <button
-                type="button"
-                onClick={finish}
-                className="rounded-lg border-2 border-stone-700 px-5 py-2 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
-              >
-                End session
-              </button>
+                <Transcript lines={lines} />
+              </div>
+              {notices}
+              {pause ? (
+                <TrainerMessage title="Role-play paused" text={pause}>
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" onClick={continueSession} className={`${trainerButton} bg-trainer text-white`}>
+                      Continue with Margaret
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStoppedText(STOPPED_TEXT);
+                        setDanger(false);
+                        end("stopped");
+                      }}
+                      className={`${trainerButton} border-2 border-trainer`}
+                    >
+                      Stop here
+                    </button>
+                  </div>
+                </TrainerMessage>
+              ) : (
+                <div className="flex justify-center pt-4 pb-5">
+                  <TalkButton phase={phase} onPress={press} onRelease={release} />
+                </div>
+              )}
             </div>
-          )}
-        </section>
-      )}
-
-      {notice && (
-        <div role="alert" className="flex flex-wrap items-center gap-4 rounded-lg border-2 border-red-800 bg-red-50 p-4">
-          <p className="flex-1">{notice.text}</p>
-          {notice.retry && (
+          </div>
+        </main>
+      ) : screen === "stopped" ? (
+        <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-16">
+          <TrainerMessage title="Role-play stopped" text={stoppedText}>
+            {danger && (
+              <a
+                href="tel:000"
+                aria-label="Call 000, emergency services"
+                className="flex flex-col items-center self-start rounded-lg bg-trainer px-10 py-3 text-white"
+              >
+                <span className="text-lg">Call</span>
+                <span className="font-[system-ui] text-6xl leading-tight font-bold tracking-wider">000</span>
+              </a>
+            )}
             <button
               type="button"
-              onClick={notice.retry}
-              className="rounded-lg bg-stone-800 px-5 py-2 text-white focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-amber-800"
+              onClick={() => end("start")}
+              className={
+                danger
+                  ? "self-start rounded-lg px-1 py-1 text-lg underline underline-offset-4"
+                  : `${trainerButton} self-start bg-trainer text-white`
+              }
             >
-              Try again
+              Back to start
             </button>
-          )}
-        </div>
+          </TrainerMessage>
+        </main>
+      ) : screen === "feedback" ? (
+        <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-12">
+          <h1 tabIndex={-1} data-screen-heading className="text-3xl font-bold">
+            Your feedback
+          </h1>
+          <div aria-live="polite">
+            {report ? (
+              <FeedbackReport report={report} />
+            ) : (
+              !notice && <p className="rounded-lg bg-surface p-5">Writing your feedback. This takes a few seconds.</p>
+            )}
+          </div>
+          {notices}
+          <button type="button" onClick={start} className={`${mainButton} self-start`}>
+            Talk with Margaret again
+          </button>
+        </main>
+      ) : (
+        <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+          <div className="grid gap-8 lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-12">
+            <Room className="mx-auto h-44 w-auto rounded-lg sm:h-56 lg:sticky lg:top-12 lg:h-auto lg:w-full" />
+            <div className="flex flex-col gap-6">
+              <div>
+                <h1 tabIndex={-1} data-screen-heading className="text-4xl font-bold">
+                  Meet Margaret
+                </h1>
+                <p className="mt-2 text-xl text-muted">Practise the conversation before the care.</p>
+              </div>
+              <div className="flex flex-col gap-6 rounded-lg bg-surface p-5 leading-relaxed sm:p-7">
+                <Block title="Who she is">
+                  Margaret Ellis is 82 and lives in an aged care home in Victoria. She was a primary school librarian,
+                  and she loves roses, crosswords and a good cup of tea. She has mild memory loss. This morning, she
+                  doesn&apos;t want a shower.
+                </Block>
+                <Block title="What to practise">
+                  You&apos;re on the morning shift, and Margaret is due for a shower. Talk with her about it.
+                  Afterwards you&apos;ll get short feedback on communication, consent and dignity.
+                </Block>
+                <Block title="How to talk">
+                  Hold the big button, or the space bar, while you speak. Let go when you&apos;ve finished. Margaret
+                  answers out loud, and her words appear on screen. End the session whenever you like to get short
+                  feedback.
+                </Block>
+                <Block title="Privacy">
+                  Margaret is an AI character. Please use a made-up name for yourself, and don&apos;t mention real
+                  residents. Your voice is sent to outside AI services to be turned into text and answered. This app
+                  does not save your recordings.
+                </Block>
+                <p className="border-t border-line/50 pt-5">
+                  You can stop at any time. If anything here upsets you, talk to your trainer.
+                </p>
+              </div>
+              <ServerStatus
+                server={server}
+                onRetry={() => {
+                  setServer("checking");
+                  wake();
+                }}
+              />
+              {notices}
+              <button
+                type="button"
+                onClick={start}
+                disabled={server !== "ready"}
+                className={`${mainButton} self-start`}
+              >
+                {server === "ready" ? "Start" : "Getting ready…"}
+              </button>
+            </div>
+          </div>
+        </main>
       )}
 
       {debug && <DebugPanel last={lastTurn} state={state} cost={sessionCost} credits={credits} />}
-    </main>
+    </>
+  );
+}
+
+const mainButton =
+  "rounded-lg bg-rose px-7 py-4 text-xl sm:px-10 font-bold text-white hover:bg-rose-dark disabled:bg-surface disabled:text-muted";
+const quietButton = "rounded-lg border-2 border-ink px-5 py-2 font-bold";
+const quietLink = "shrink-0 whitespace-nowrap rounded-lg px-1 py-1 text-base sm:px-2 sm:text-lg underline underline-offset-4 hover:text-rose-dark";
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-1 text-xl font-bold">{title}</h2>
+      <p>{children}</p>
+    </section>
+  );
+}
+
+/** Calm, not alarming: a dark border on the surface colour, and at most one action. */
+function NoticeBox({ notice }: { notice: Notice }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-4 rounded-lg border-2 border-ink bg-surface p-4">
+      <p className="min-w-48 flex-1">{notice.text}</p>
+      {notice.retry && (
+        <button type="button" onClick={notice.retry} className={quietButton}>
+          Try again
+        </button>
+      )}
+    </div>
   );
 }
 
 function ServerStatus({ server, onRetry }: { server: Server; onRetry: () => void }) {
   if (server === "ready") return null;
   if (server === "offline")
-    return (
-      <div role="alert" className="flex items-center gap-4">
-        <p>{"The server isn't responding."}</p>
-        <button type="button" onClick={onRetry} className="underline focus-visible:outline-4 focus-visible:outline-amber-800">
-          Try again
-        </button>
-      </div>
-    );
-  return <p aria-live="polite">{server === "waking" ? "Waking the server, this can take up to a minute…" : "Connecting…"}</p>;
+    return <NoticeBox notice={{ text: "We can't reach the server right now.", retry: onRetry }} />;
+  return (
+    <p aria-live="polite" className="text-muted">
+      {server === "waking" ? "Getting ready. On a first visit this can take up to a minute." : "Connecting…"}
+    </p>
+  );
 }

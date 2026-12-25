@@ -6,41 +6,47 @@ const SECTIONS: [keyof Pick<Report, "communication" | "consent" | "dignity">, st
   ["dignity", "Dignity"],
 ];
 
-/** The end-of-session report. Ratings are words, not scores or colours alone. */
+/** The end-of-session report. Every rating looks the same: words carry the meaning, never colour. */
 export function FeedbackReport({ report }: { report: Report }) {
-  if (!report.enough) return <p>{report.message}</p>;
+  if (!report.enough) return <p className="rounded-lg bg-surface p-5 sm:p-7">{report.message}</p>;
   return (
     <div className="flex flex-col gap-5">
-      {SECTIONS.map(([key, title]) => {
-        const s = report[key];
-        return s ? <SectionCard key={key} title={title} section={s} /> : null;
-      })}
-      <p className="text-base text-stone-700">{report.disclaimer}</p>
+      <div className="divide-y divide-line/50 rounded-lg bg-surface px-5 sm:px-7">
+        {SECTIONS.map(([key, title]) => {
+          const s = report[key];
+          return s ? <ReportSection key={key} title={title} section={s} /> : null;
+        })}
+      </div>
+      <p className="text-muted">{report.disclaimer}</p>
     </div>
   );
 }
 
 function Quote({ text }: { text: string }) {
-  return <blockquote className="border-l-4 border-stone-400 pl-3 italic">“{text}”</blockquote>;
+  return (
+    <blockquote className="border-l-4 border-line pl-3">
+      You said: <q className="italic">{text}</q>
+    </blockquote>
+  );
 }
 
-function SectionCard({ title, section }: { title: string; section: Section }) {
+function ReportSection({ title, section }: { title: string; section: Section }) {
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-stone-300 p-4">
-      <h2 className="flex flex-wrap items-baseline justify-between gap-2 text-xl font-semibold">
+    <section className="flex flex-col gap-3 py-6">
+      <h3 className="flex flex-wrap items-baseline justify-between gap-2 text-xl font-bold">
         {title}
-        <span className="rounded-md border-2 border-amber-800 px-2 py-0.5 text-base">{section.rating}</span>
-      </h2>
+        <span className="rounded-md border-2 border-ink px-2 py-0.5 text-base">{section.rating}</span>
+      </h3>
       {section.done_well && (
         <p>
-          <span className="font-semibold">Done well: </span>
+          <span className="font-bold">Done well: </span>
           {section.done_well}
         </p>
       )}
       {section.quote_for === "done_well" && section.quote && <Quote text={section.quote} />}
       {section.try_next && (
         <p>
-          <span className="font-semibold">Try next: </span>
+          <span className="font-bold">Try next: </span>
           {section.try_next}
         </p>
       )}
