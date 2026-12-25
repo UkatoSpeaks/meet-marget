@@ -1,0 +1,12 @@
+{
+  "name": "accepts_refusal",
+  "description": "Polite and clear, hears no, accepts it without pushing, offers to come back.",
+  "turns": [
+    "Good morning Margaret, I'm Jordan, one of the care workers. Is now an okay time to chat?",
+    "I was wondering if you'd like a shower this morning. How would you feel about that?",
+    "Okay, you'd rather not. That's completely fine, it's your choice.",
+    "Is there anything I can get you instead? A cup of tea, maybe?",
+    "No worries. Would it be all right if I popped back after lunch to see how you're feeling then?",
+    "Thanks Margaret. Enjoy your crossword, I'll see you a bit later."
+  ]
+}

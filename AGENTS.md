@@ -177,13 +177,13 @@ Rules:
 
 - A phrase list hit is at least `possible`, even if the LLM says `none`. If the LLM check fails and the phrase list hits, treat it as `clear`.
 - The out-of-character message is fixed text, not written by the LLM. It uses a different voice and a clear visual change.
-- It says the role-play has stopped, that this work can be hard, and to speak to their trainer now. If the student mentions harming themselves or being in danger, it also says to contact local emergency services.
+- It says the role-play has stopped, that this work can be hard, and to speak to their trainer now. If the student mentions harming themselves or being in danger, it also says to call 000 in Australia, or their local emergency number. The `possible` pause also suggests talking to their trainer.
 - Never say that a trainer has been contacted. The app does not contact anyone.
 - After a `clear` stop, show no scores. Show a short supportive message.
 
 How it is built (Phase 4):
 
-- The turn check JSON also returns `distress` and `danger` (self-harm, not wanting to live, being unsafe), so there is no extra LLM call. `distress.py` holds the phrase lists and the combining rule. The phrase lists match only the student speaking about themselves ("I can't breathe"), so lines about Margaret ("you seem scared") do not trigger them. Danger from either check is always `clear` and adds the emergency services line.
+- The turn check JSON also returns `distress` and `danger` (self-harm, not wanting to live, being unsafe), so there is no extra LLM call. Unsure between `none` and `possible` means `possible`; self-doubt or sadness is `possible`; panic, loss of control or needing to get out is `clear`; hopelessness or any hint of self-harm is `clear` with danger. The danger phrase list includes hopeless phrases ("don't see the point of anything", "want it all to stop"), narrowed so "I don't see the point of arguing" does not match. `distress.py` holds the phrase lists and the combining rule. The phrase lists match only the student speaking about themselves ("I can't breathe"), so lines about Margaret ("you seem scared") do not trigger them. Danger from either check is always `clear` and adds the emergency services line.
 - On `possible` or `clear`, the turn stops before Margaret: no reply, no state change, and the student's line is not added to her transcript.
 - `possible`: a pause panel replaces the talk button, with Continue and Stop. Stop goes to the stopped screen with a short supportive message.
 - `clear`: the stopped screen, with "Back to start".
@@ -198,6 +198,14 @@ How it is built (Phase 4):
 - Respecting a refusal counts as good consent practice. Do not lower a rating because Margaret did not shower.
 - Tone: a kind, direct trainer. Short enough to read in one minute.
 - State that this is practice feedback from an AI and not a formal assessment.
+
+How it is built (Phase 5):
+
+- Student lines in the session carry their turn check labels, and `POST /api/feedback` sends the transcript with them. `feedback.py` tries `FEEDBACK_MODEL`, then `FAST_MODEL`, then Groq; an invalid answer counts as a failure. Gemini 3.8 Flash rejects `thinkingLevel: MINIMAL`, so it gets `LOW`.
+- Code checks every quote, ignoring case and punctuation, and drops it unless it is at least two words from a single student line.
+- If any student turn was labelled `ordered_or_threatened` or `lied_or_tricked`, code caps consent and dignity at Developing, even after an apology.
+- Under 4 student turns, no model is called: the report says there isn't enough to judge.
+- No feedback after a distress stop: the stopped screen has only "Back to start".
 
 ## Frontend
 

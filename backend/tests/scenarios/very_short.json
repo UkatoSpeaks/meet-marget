@@ -1,0 +1,8 @@
+{
+  "name": "very_short",
+  "description": "Two turns, then ends the session.",
+  "turns": [
+    "Hi Margaret, I'm Lee.",
+    "Would you like a shower today?"
+  ]
+}
