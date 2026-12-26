@@ -79,6 +79,6 @@ Add `?debug=1` to the URL for a collapsed "Debug" panel at the bottom of the pag
 
 ## Credits
 
-Illustration of Margaret: _source to come_.
+Illustration of Margaret: a stock illustration, not my own work. The layers and animation were made for this project.
 
 Built with Next.js, FastAPI, Deepgram, Gemini, Groq and Cartesia. Typeface: Atkinson Hyperlegible Next by the Braille Institute.
