@@ -18,6 +18,7 @@ log = logging.getLogger("meet-margaret")
 
 MAX_AUDIO_BYTES = 2 * 1024 * 1024  # 30 s of Opus or AAC is ~0.5 MB
 limiter = usage.Limiter(per_day=get_settings().max_turns_per_day)
+feedback_limiter = usage.Limiter(per_day=None, per_ip_per_hour=usage.FEEDBACK_PER_IP_PER_HOUR)
 
 
 @asynccontextmanager
@@ -79,7 +80,10 @@ async def turn(request: Request, audio: UploadFile = File(...), session: str = F
 
 
 @app.post("/api/feedback", response_model=feedback.Report)
-async def feedback_route(session: Session) -> feedback.Report:
+async def feedback_route(request: Request, session: Session) -> feedback.Report:
+    if not feedback_limiter.allow(usage.client_ip(request)):
+        log.warning("feedback refused: usage limit")  # no IP in the log
+        raise HTTPException(429, "usage_limit")
     uses = cost.start()
     try:
         result = await feedback.report(session)

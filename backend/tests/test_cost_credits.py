@@ -28,6 +28,9 @@ def fresh_credits(monkeypatch, tmp_path):
     monkeypatch.setattr(s, "cartesia_credits_used", 0)
     monkeypatch.setattr(s, "deepgram_usd_used", 0.0)
     monkeypatch.setattr(s, "credit_counts_file", tmp_path / "credit_counts.json")  # never the real file
+    # Whatever voice .env picks, tests start from the default; the Cartesia tests switch it themselves.
+    monkeypatch.setattr(s, "tts_provider", "deepgram")
+    monkeypatch.setattr(s, "margaret_voice", "aura-2-theia-en")
 
 
 def test_cost_by_service_at_paid_prices():

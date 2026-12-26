@@ -67,7 +67,7 @@ Add `?debug=1` to the URL for a collapsed "Debug" panel at the bottom of the pag
 
 - It is a prototype, tested in Chrome on a laptop. Safari, phones and screen readers have not been tested by hand.
 - Everything runs on free tiers and free credit. The backend on Render's free plan sleeps when idle, so the first visit can take up to a minute while it wakes.
-- Usage is capped at 60 turns an hour per IP and 200 turns a day for the whole app (`MAX_TURNS_PER_DAY`). The counts are in memory, so they reset when the server restarts. Render's docs don't say whether its proxy overwrites a client-sent `X-Forwarded-For`; until that is confirmed on the deployed service, the per-IP limit may be avoidable, and the daily cap is the real safeguard.
+- Usage is capped at 60 turns an hour per IP and 200 turns a day for the whole app (`MAX_TURNS_PER_DAY`), and feedback reports at 10 an hour per IP. The counts are in memory, so they reset when the server restarts. Render's docs don't say whether its proxy overwrites a client-sent `X-Forwarded-For`; until that is confirmed on the deployed service, the per-IP limit may be avoidable, and the daily cap is the real safeguard.
 - Sessions are limited to 25 turns, and each recording to 30 seconds.
 - Nothing is saved. Refreshing the page ends the session.
 - Recordings are sent to outside AI services (Deepgram, Google Gemini, Groq, Cartesia) to be transcribed and answered.

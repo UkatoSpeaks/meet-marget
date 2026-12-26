@@ -109,8 +109,11 @@ export async function getFeedback(session: Session): Promise<Report> {
     throw new TurnError("Can't reach the server. Wait a moment and try again.");
   }
   if (r.ok) return r.json();
-  if (r.status === 429)
+  if (r.status === 429) {
+    const detail = await r.json().then((b) => b?.detail).catch(() => null);
+    if (detail === "usage_limit") throw new TurnError("Limit reached. Please try again later.", false);
     throw new TurnError("The AI service's free usage limit has been reached. Wait a minute, then try again.");
+  }
   throw new TurnError("Something went wrong writing your feedback. Try again.");
 }
 

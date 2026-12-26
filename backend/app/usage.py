@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Request
 
 PER_IP_PER_HOUR = 60
+FEEDBACK_PER_IP_PER_HOUR = 10  # each report is one or two LLM calls
 HOUR = 3600
 DAY_ZONE = ZoneInfo("Australia/Melbourne")  # the daily count resets at midnight where Margaret lives
 
@@ -24,7 +25,7 @@ def client_ip(request: Request) -> str:
 class Limiter:
     """In memory, for one server process. shortcut: counts reset on restart or redeploy; fine for one free instance."""
 
-    def __init__(self, per_day: int, per_ip_per_hour: int = PER_IP_PER_HOUR) -> None:
+    def __init__(self, per_day: int | None, per_ip_per_hour: int = PER_IP_PER_HOUR) -> None:
         self.per_day = per_day
         self.per_ip = per_ip_per_hour
         self._hits: dict[str, deque[float]] = {}
@@ -42,7 +43,7 @@ class Limiter:
         hits = self._hits.setdefault(ip, deque())
         while hits and hits[0] <= now - HOUR:
             hits.popleft()
-        if len(hits) >= self.per_ip or self._today >= self.per_day:
+        if len(hits) >= self.per_ip or (self.per_day is not None and self._today >= self.per_day):
             return False
         hits.append(now)
         self._today += 1

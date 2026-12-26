@@ -77,3 +77,21 @@ def test_turn_route_returns_429_usage_limit(monkeypatch):
 
 def test_daily_limit_comes_from_settings():
     assert main.limiter.per_day == get_settings().max_turns_per_day
+
+
+def test_feedback_limited_per_ip_with_no_daily_cap(monkeypatch):
+    monkeypatch.setattr(main, "feedback_limiter", usage.Limiter(per_day=None, per_ip_per_hour=2))
+    client = TestClient(main.app)
+    short = {"transcript": []}  # under 4 student turns: answered without calling a model
+    send = lambda ip: client.post("/api/feedback", json=short, headers={"x-forwarded-for": ip})  # noqa: E731
+    assert send("198.51.100.9").status_code == 200
+    assert send("198.51.100.9").status_code == 200
+    r = send("198.51.100.9")
+    assert r.status_code == 429 and r.json()["detail"] == "usage_limit"
+    assert send("203.0.113.5").status_code == 200, "another IP has its own allowance"
+
+
+def test_feedback_limit_is_ten_an_hour():
+    assert main.feedback_limiter.per_ip == 10 and main.feedback_limiter.per_day is None
+    lim = usage.Limiter(per_day=None, per_ip_per_hour=10)
+    assert all(lim.allow("ip", NOON + i) for i in range(10)) and not lim.allow("ip", NOON + 11)
