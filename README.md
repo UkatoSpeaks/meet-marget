@@ -6,7 +6,9 @@ A one-page web prototype for aged care students. You talk, by voice, with Margar
 
 Everything about Margaret is invented. No real student or resident data is used.
 
-**Live:** _link to come_
+**Live:** https://meet-marget.vercel.app
+
+The first load can take up to a minute, because the free server sleeps when nobody is using it.
 
 ![A conversation with Margaret: her name in crossword squares, her latest line in large type, an illustrated Margaret, the hold-to-talk key, and the conversation so far](docs/screenshot.png)
 
