@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Avatar } from "@/components/Avatar";
+import { Avatar, preloadAvatar } from "@/components/Avatar";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
 import { Crossword } from "@/components/Crossword";
 import { band, FeedbackReport } from "@/components/FeedbackReport";
@@ -42,6 +42,7 @@ const noSubscribe = () => () => {};
 const readDebug = () => new URLSearchParams(window.location.search).get("debug") === "1";
 
 export default function Home() {
+  preloadAvatar();
   const [screen, setScreen] = useState<"start" | "conversation" | "stopped" | "feedback">("start");
   const [report, setReport] = useState<Report | null>(null);
   const [pause, setPause] = useState<string | null>(null); // possible distress: trainer's question

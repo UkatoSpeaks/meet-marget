@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { preload } from "react-dom";
 import type { Phase } from "@/components/TalkButton";
 import type { State } from "@/lib/api";
 import { mouthAt } from "@/lib/mouth";
@@ -12,6 +13,13 @@ type Props = {
   state: State | null; // sets her expression only; the numbers are never shown
   className?: string;
 };
+
+const LAYERS = ["/margaret/body.webp", "/margaret/head.webp", "/margaret/lids.webp"];
+
+/** Fetch her pictures early (the start screen calls this), so she is there when the conversation opens. */
+export function preloadAvatar(): void {
+  LAYERS.forEach((src) => preload(src, { as: "image" }));
+}
 
 /** How much she smiles (1) or frowns (below 0). Before the first turn she is polite but unsure. */
 function smileFor(state: State | null): number {
@@ -26,6 +34,21 @@ function smileFor(state: State | null): number {
  * Decorative: her words and status are already on the page for screen readers.
  */
 export function Avatar({ text, audio, phase, state, className = "" }: Props) {
+  // Hidden until every layer has loaded; otherwise her mouth would appear before her face.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    const load = (src: string) => {
+      const img = new Image();
+      img.src = src;
+      return img.decode();
+    };
+    Promise.allSettled(LAYERS.map(load)).then(() => mounted && setReady(true));
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const head = useRef<SVGGElement>(null);
   const body = useRef<SVGImageElement>(null);
   const lips = useRef<SVGPathElement>(null);
@@ -107,7 +130,7 @@ export function Avatar({ text, audio, phase, state, className = "" }: Props) {
   }, [audio]);
 
   return (
-    <svg viewBox="0 0 750 1004" aria-hidden="true" className={`pointer-events-none select-none ${className}`}>
+    <svg viewBox="0 0 750 1004" aria-hidden="true" className={`pointer-events-none select-none ${ready ? "" : "invisible"} ${className}`}>
       <defs>
         <clipPath id="margaret-lids">
           <path ref={lids} />
@@ -116,10 +139,10 @@ export function Avatar({ text, audio, phase, state, className = "" }: Props) {
           <path ref={clip} />
         </clipPath>
       </defs>
-      <image ref={body} href="/margaret/body.webp" width="750" height="1004" />
+      <image ref={body} href={LAYERS[0]} width="750" height="1004" />
       <g ref={head}>
-        <image href="/margaret/head.webp" width="750" height="1004" />
-        <image href="/margaret/lids.webp" width="750" height="1004" clipPath="url(#margaret-lids)" />
+        <image href={LAYERS[1]} width="750" height="1004" />
+        <image href={LAYERS[2]} width="750" height="1004" clipPath="url(#margaret-lids)" />
         <path ref={lashes} fill="none" stroke="#6b3a2a" strokeWidth="5" strokeLinecap="round" />
         <path ref={inside} fill="#5c1519" />
         <g clipPath="url(#margaret-mouth)">
