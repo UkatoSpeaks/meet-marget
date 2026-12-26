@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(BACKEND_DIR.parent / ".env", BACKEND_DIR / ".env"),
         extra="ignore",
+        env_ignore_empty=True,  # a copied .env.example leaves blank values: use the defaults for those
     )
 
     deepgram_api_key: SecretStr
