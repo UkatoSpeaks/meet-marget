@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Avatar } from "@/components/Avatar";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
 import { Crossword } from "@/components/Crossword";
 import { band, FeedbackReport } from "@/components/FeedbackReport";
@@ -304,7 +305,7 @@ export default function Home() {
         <main className="grid h-dvh grid-cols-[minmax(0,1fr)_minmax(300px,400px)] narrow:grid-cols-1 narrow:grid-rows-[auto_minmax(0,1fr)]">
           <section
             aria-label="Margaret"
-            className="grid min-h-0 grid-rows-[auto_1fr_auto] px-[clamp(1.1rem,4vw,4rem)] py-[clamp(1.1rem,3vw,2.5rem)]"
+            className="relative grid min-h-0 grid-rows-[auto_1fr_auto] px-[clamp(1.1rem,4vw,4rem)] py-[clamp(1.1rem,3vw,2.5rem)] narrow:grid-rows-[auto_minmax(0,1fr)_auto_auto] narrow:pt-3"
           >
             <div>
               <h1 tabIndex={-1} data-screen-heading className="sr-only">
@@ -325,16 +326,24 @@ export default function Home() {
               id={latest}
               audio={audio}
               speaking={phase === "speaking"}
-              className="max-h-full max-w-[19em] self-center overflow-auto py-[.5em] text-[clamp(1.9rem,4.6vw,4.2rem)] leading-[1.16] font-semibold tracking-[-.02em] text-pretty"
+              className="max-h-full w-[57%] self-center overflow-auto py-[.5em] text-[clamp(1.6rem,3.1vw,3.2rem)] leading-[1.18] font-semibold tracking-[-.02em] text-pretty narrow:w-full narrow:py-1 narrow:text-[1.45rem]"
             />
-            <div className="flex flex-col gap-4">
+            {/* Laptop: she stands at the bottom right of the stage. Phone: she sits on top of the talk key. */}
+            <Avatar
+              text={lines[latest]?.text ?? ""}
+              audio={audio}
+              phase={phase}
+              state={state}
+              className="absolute right-[2%] bottom-0 h-auto max-h-[84%] w-[39%] narrow:static narrow:mx-auto narrow:h-[29dvh] narrow:max-h-none narrow:w-auto"
+            />
+            <div className="flex w-[57%] flex-col gap-4 narrow:w-full">
               {notices}
               <TalkButton phase={phase} onPress={press} onRelease={release} />
             </div>
           </section>
           <aside
             aria-label="Conversation so far"
-            className="grid min-h-0 grid-rows-[auto_1fr] bg-white narrow:order-first narrow:max-h-[34dvh] narrow:grid-rows-[auto_auto]"
+            className="grid min-h-0 grid-rows-[auto_1fr] bg-white narrow:order-first narrow:max-h-[26dvh] narrow:grid-rows-[auto_auto]"
           >
             <header className="flex items-center justify-between px-6 pt-[1.3rem] pb-[.8rem] narrow:px-[1.1rem] narrow:pt-[.8rem] narrow:pb-[.4rem]">
               <h2 className="text-[1.1rem] tracking-normal">So far</h2>

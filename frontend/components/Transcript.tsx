@@ -11,7 +11,7 @@ export function Transcript({ lines }: { lines: Line[] }) {
   return (
     <ol
       ref={list}
-      className="list-none overflow-auto px-6 pt-[.4rem] pb-6 narrow:max-h-[22dvh] narrow:px-[1.1rem] narrow:pt-[.2rem] narrow:pb-[.8rem] narrow:text-[1rem]"
+      className="list-none overflow-auto px-6 pt-[.4rem] pb-6 narrow:max-h-[15dvh] narrow:px-[1.1rem] narrow:pt-[.2rem] narrow:pb-[.8rem] narrow:text-[1rem]"
     >
       {lines.map((l, i) => (
         <li key={i} className="mb-[1.05rem]">
