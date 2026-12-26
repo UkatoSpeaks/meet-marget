@@ -15,10 +15,10 @@ export async function openMic(): Promise<MediaStream> {
 export function micErrorMessage(err: unknown): string {
   const name = err instanceof DOMException ? err.name : "";
   if (name === "NotAllowedError" || name === "SecurityError")
-    return "Microphone access is blocked. Allow the microphone for this site in your browser's address bar, then press Start again.";
+    return "Microphone access is blocked. Allow the microphone for this site in your browser's address bar, then try again.";
   if (name === "NotFoundError")
-    return "No microphone was found. Plug one in, then press Start again.";
-  return "The microphone could not be started. Check it is not in use by another app, then press Start again.";
+    return "No microphone was found. Plug one in, then try again.";
+  return "The microphone could not be started. Check it is not in use by another app, then try again.";
 }
 
 /** One recording at a time over a stream that stays open for the whole session. */

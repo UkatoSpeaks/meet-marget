@@ -1,23 +1,26 @@
 import { useEffect, useRef } from "react";
 import type { Line } from "@/lib/api";
 
-/** Plain lines with the speaker's name, not chat bubbles: it should read like a conversation, not an app. */
+/** "So far": earlier lines only. Her latest line is shown large on the stage instead. */
 export function Transcript({ lines }: { lines: Line[] }) {
-  const end = useRef<HTMLDivElement>(null);
-  // Braces matter: newer Chrome returns a Promise from scrollIntoView, and React would call it as a cleanup.
+  const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [lines.length]);
 
   return (
-    <ol className="flex flex-col gap-4" aria-label="Conversation transcript">
+    <ol
+      ref={list}
+      className="list-none overflow-auto px-6 pt-[.4rem] pb-6 narrow:max-h-[22dvh] narrow:px-[1.1rem] narrow:pt-[.2rem] narrow:pb-[.8rem] narrow:text-[1rem]"
+    >
       {lines.map((l, i) => (
-        <li key={i} className={l.role === "margaret" ? "border-l-4 border-rose pl-3" : "pl-4"}>
-          <span className="block text-base font-bold text-muted">{l.role === "student" ? "You" : "Margaret"}</span>
-          <span className="block">{l.text}</span>
+        <li key={i} className="mb-[1.05rem]">
+          <b className={`block text-[.92rem] ${l.role === "margaret" ? "text-rose" : ""}`}>
+            {l.role === "margaret" ? "Margaret" : "You"}
+          </b>
+          {l.text}
         </li>
       ))}
-      <div ref={end} />
     </ol>
   );
 }

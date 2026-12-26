@@ -1,56 +1,58 @@
+import { LetterSquares } from "@/components/LetterSquares";
 import type { Report, Section } from "@/lib/api";
 
 const SECTIONS: [keyof Pick<Report, "communication" | "consent" | "dignity">, string][] = [
-  ["communication", "Communication"],
-  ["consent", "Consent"],
-  ["dignity", "Dignity"],
+  ["communication", "COMMUNICATION"],
+  ["consent", "CONSENT"],
+  ["dignity", "DIGNITY"],
 ];
 
-/** The end-of-session report. Every rating looks the same: words carry the meaning, never colour. */
+/** Shared padding for every band of the feedback page. */
+export const band = "px-[clamp(1.1rem,6vw,6rem)] py-[clamp(1.8rem,3.4vw,3rem)]";
+
+/** The end-of-session report. Every rating looks the same: the word carries the meaning, never colour. */
 export function FeedbackReport({ report }: { report: Report }) {
-  if (!report.enough) return <p className="rounded-lg bg-surface p-5 sm:p-7">{report.message}</p>;
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="divide-y divide-line/50 rounded-lg bg-surface px-5 sm:px-7">
-        {SECTIONS.map(([key, title]) => {
-          const s = report[key];
-          return s ? <ReportSection key={key} title={title} section={s} /> : null;
-        })}
-      </div>
-      <p className="text-muted">{report.disclaimer}</p>
-    </div>
-  );
+  if (!report.enough) return <p className={`${band} max-w-[38em] text-[1.15rem]`}>{report.message}</p>;
+  return SECTIONS.map(([key, word]) => {
+    const s = report[key];
+    return s ? <ReportSection key={key} word={word} section={s} /> : null;
+  });
 }
 
 function Quote({ text }: { text: string }) {
   return (
-    <blockquote className="border-l-4 border-line pl-3">
-      You said: <q className="italic">{text}</q>
-    </blockquote>
+    <blockquote className="mt-[.35rem] text-[1.35rem] leading-[1.28] font-semibold text-rose">“{text}”</blockquote>
   );
 }
 
-function ReportSection({ title, section }: { title: string; section: Section }) {
+function ReportSection({ word, section }: { word: string; section: Section }) {
+  const notes: [string, string, boolean][] = [
+    ["What worked", section.done_well, section.quote_for === "done_well"],
+    ["Next time", section.try_next, section.quote_for === "try_next"],
+  ];
   return (
-    <section className="flex flex-col gap-3 py-6">
-      <h3 className="flex flex-wrap items-baseline justify-between gap-2 text-xl font-bold">
-        {title}
-        <span className="rounded-md border-2 border-ink px-2 py-0.5 text-base">{section.rating}</span>
-      </h3>
-      {section.done_well && (
-        <p>
-          <span className="font-bold">Done well: </span>
-          {section.done_well}
-        </p>
-      )}
-      {section.quote_for === "done_well" && section.quote && <Quote text={section.quote} />}
-      {section.try_next && (
-        <p>
-          <span className="font-bold">Try next: </span>
-          {section.try_next}
-        </p>
-      )}
-      {section.quote_for === "try_next" && section.quote && <Quote text={section.quote} />}
+    <section
+      className={`grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-x-[clamp(2rem,5vw,5rem)] gap-y-4 border-b-2 border-ink narrow:grid-cols-1 ${band}`}
+    >
+      <div>
+        <h2>
+          <LetterSquares word={word} label={word.toLowerCase()} className="[--s:clamp(1.45rem,2.75vw,2.5rem)]" />
+        </h2>
+        <p className="mt-[.7rem] text-[1.35rem] font-bold">{section.rating}</p>
+      </div>
+      <div className="flex flex-col gap-[1.3rem]">
+        {/* An empty "What worked" is left out: praise is never invented. */}
+        {notes.map(
+          ([title, text, quoted]) =>
+            text && (
+              <div key={title}>
+                <h3 className="text-base leading-[1.4] tracking-normal">{title}</h3>
+                <p>{text}</p>
+                {quoted && section.quote && <Quote text={section.quote} />}
+              </div>
+            ),
+        )}
+      </div>
     </section>
   );
 }

@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DebugPanel, type TurnDebug } from "@/components/DebugPanel";
-import { FeedbackReport } from "@/components/FeedbackReport";
-import { TalkButton, type Phase } from "@/components/TalkButton";
-import { TrainerMessage, trainerButton } from "@/components/TrainerMessage";
-import { Room } from "@/components/Room";
+import { Crossword } from "@/components/Crossword";
+import { band, FeedbackReport } from "@/components/FeedbackReport";
+import { LetterSquares, type SquareState } from "@/components/LetterSquares";
+import { COPY, TalkButton, type Phase } from "@/components/TalkButton";
+import { TrainerMessage, trainerButton, trainerButtonFill } from "@/components/TrainerMessage";
+import { SpokenLine } from "@/components/SpokenLine";
 import { Transcript } from "@/components/Transcript";
 import {
   audioUrl,
@@ -22,7 +24,7 @@ import {
   type State,
   type TurnResult,
 } from "@/lib/api";
-import { playReply, unlockAudio } from "@/lib/audio";
+import { micAnalyser, playReply, unlockAudio } from "@/lib/audio";
 import { micErrorMessage, MIN_RECORDING_MS, openMic, Recorder, type Recording } from "@/lib/recorder";
 
 type Server = "checking" | "waking" | "ready" | "offline";
@@ -65,10 +67,12 @@ export default function Home() {
   const recorder = useRef<Recorder | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const releasedAt = useRef(0);
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null); // mic level for the name squares
   // Bumped when a session ends, so a turn still in flight can't speak over the feedback screen.
   const sessionId = useRef(0);
   const firstScreen = useRef(true);
 
+  const paused = pause !== null;
   // Screen readers announce the new screen when its heading takes focus. Not on first load.
   useEffect(() => {
     if (firstScreen.current) {
@@ -76,7 +80,7 @@ export default function Home() {
       return;
     }
     document.querySelector<HTMLElement>("[data-screen-heading]")?.focus();
-  }, [screen]);
+  }, [screen, paused]);
 
   // Wake the Render server on page load; free instances can take ~a minute to start.
   const wake = async () => {
@@ -100,10 +104,14 @@ export default function Home() {
 
   const start = async () => {
     unlockAudio(audio.current!); // must run inside the click
+    const ctx = typeof AudioContext === "undefined" ? null : new AudioContext(); // inside the click too, so it may run
     setNotice(null);
     try {
-      recorder.current = new Recorder(await openMic());
+      const stream = await openMic();
+      recorder.current = new Recorder(stream);
+      setAnalyser(ctx && micAnalyser(ctx, stream));
     } catch (err) {
+      ctx?.close();
       return setNotice({ text: micErrorMessage(err) });
     }
     setLines([{ role: "margaret", text: OPENING_LINE }]);
@@ -134,6 +142,8 @@ export default function Home() {
     sessionId.current++;
     recorder.current?.close();
     recorder.current = null;
+    (analyser?.context as AudioContext | undefined)?.close(); // created as an AudioContext in start()
+    setAnalyser(null);
     audio.current?.pause();
     setPhase("idle");
     setNotice(null);
@@ -264,157 +274,145 @@ export default function Home() {
     }
   };
 
+  // Her latest line is the large text; "So far" holds everything before it.
+  const latest = lines.findLastIndex((l) => l.role === "margaret");
+  const squares: SquareState = phase === "idle" ? "ready" : phase;
   const notices = notice && <NoticeBox notice={notice} />;
 
   return (
     <>
       <audio ref={audio} hidden />
-      {screen === "conversation" ? (
-        // Fixed to the viewport so the talk button never scrolls away; only the transcript scrolls.
-        <main className="mx-auto flex h-dvh w-full max-w-5xl flex-col px-4 py-3 sm:px-6 sm:py-5">
-          <header className="flex items-center justify-between gap-2 pb-3">
-            <h1 tabIndex={-1} data-screen-heading className="text-base font-bold sm:text-xl">
-              Talking with Margaret
-            </h1>
-            <button type="button" onClick={finish} className={quietLink}>
-              End session
-            </button>
-          </header>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:gap-6">
-            <Room
-              className={`mx-auto h-24 w-auto shrink-0 rounded-lg sm:h-40 ${pause ? "hidden lg:block" : ""} lg:mx-0 lg:h-auto lg:w-2/5 lg:self-start`}
-            />
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
-              <div
-                tabIndex={0}
-                aria-label="Conversation"
-                className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-surface p-4 sm:p-5"
-              >
-                <Transcript lines={lines} />
-              </div>
-              {notices}
-              {pause ? (
-                <TrainerMessage title="Role-play paused" text={pause}>
-                  <div className="flex flex-wrap gap-3">
-                    <button type="button" onClick={continueSession} className={`${trainerButton} bg-trainer text-white`}>
-                      Continue with Margaret
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStoppedText(STOPPED_TEXT);
-                        setDanger(false);
-                        end("stopped");
-                      }}
-                      className={`${trainerButton} border-2 border-trainer`}
-                    >
-                      Stop here
-                    </button>
-                  </div>
-                </TrainerMessage>
-              ) : (
-                <div className="flex justify-center pt-4 pb-5">
-                  <TalkButton phase={phase} onPress={press} onRelease={release} />
-                </div>
-              )}
+      {screen === "conversation" && pause ? (
+        <TrainerMessage text={pause} headSentences={2}>
+          <button type="button" onClick={continueSession} className={trainerButtonFill}>
+            Continue with Margaret
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setStoppedText(STOPPED_TEXT);
+              setDanger(false);
+              end("stopped");
+            }}
+            className={trainerButton}
+          >
+            Stop here
+          </button>
+        </TrainerMessage>
+      ) : screen === "conversation" ? (
+        // Fixed to the viewport: the key never scrolls away, only "So far" and her line scroll.
+        <main className="grid h-dvh grid-cols-[minmax(0,1fr)_minmax(300px,400px)] narrow:grid-cols-1 narrow:grid-rows-[auto_minmax(0,1fr)]">
+          <section
+            aria-label="Margaret"
+            className="grid min-h-0 grid-rows-[auto_1fr_auto] px-[clamp(1.1rem,4vw,4rem)] py-[clamp(1.1rem,3vw,2.5rem)]"
+          >
+            <div>
+              <h1 tabIndex={-1} data-screen-heading className="sr-only">
+                Talking with Margaret
+              </h1>
+              <LetterSquares
+                word="MARGARET"
+                state={squares}
+                analyser={analyser}
+                className="[--s:clamp(2.1rem,4.6vw,4rem)]"
+              />
+              <p role="status" className="mt-[.6rem] text-[1.1rem] font-semibold">
+                {COPY[phase][0]}
+              </p>
             </div>
-          </div>
+            <SpokenLine
+              text={lines[latest]?.text ?? ""}
+              id={latest}
+              audio={audio}
+              speaking={phase === "speaking"}
+              className="max-h-full max-w-[19em] self-center overflow-auto py-[.5em] text-[clamp(1.9rem,4.6vw,4.2rem)] leading-[1.16] font-semibold tracking-[-.02em] text-pretty"
+            />
+            <div className="flex flex-col gap-4">
+              {notices}
+              <TalkButton phase={phase} onPress={press} onRelease={release} />
+            </div>
+          </section>
+          <aside
+            aria-label="Conversation so far"
+            className="grid min-h-0 grid-rows-[auto_1fr] bg-white narrow:order-first narrow:max-h-[34dvh] narrow:grid-rows-[auto_auto]"
+          >
+            <header className="flex items-center justify-between px-6 pt-[1.3rem] pb-[.8rem] narrow:px-[1.1rem] narrow:pt-[.8rem] narrow:pb-[.4rem]">
+              <h2 className="text-[1.1rem] tracking-normal">So far</h2>
+              <button type="button" onClick={finish} className={outlineButton}>
+                End session
+              </button>
+            </header>
+            <Transcript lines={lines.slice(0, Math.max(latest, 0))} />
+          </aside>
         </main>
       ) : screen === "stopped" ? (
-        <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-16">
-          <TrainerMessage title="Role-play stopped" text={stoppedText}>
-            {danger && (
-              <a
-                href="tel:000"
-                aria-label="Call 000, emergency services"
-                className="flex flex-col items-center self-start rounded-lg bg-trainer px-10 py-3 text-white"
-              >
-                <span className="text-lg">Call</span>
-                <span className="font-[system-ui] text-6xl leading-tight font-bold tracking-wider">000</span>
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={() => end("start")}
-              className={
-                danger
-                  ? "self-start rounded-lg px-1 py-1 text-lg underline underline-offset-4"
-                  : `${trainerButton} self-start bg-trainer text-white`
-              }
-            >
-              Back to start
-            </button>
-          </TrainerMessage>
-        </main>
+        <TrainerMessage text={stoppedText} danger={danger}>
+          <button type="button" onClick={() => end("start")} className={trainerButton}>
+            Back to start
+          </button>
+        </TrainerMessage>
       ) : screen === "feedback" ? (
-        <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-12">
-          <h1 tabIndex={-1} data-screen-heading className="text-3xl font-bold">
-            Your feedback
-          </h1>
+        <main className="grid min-h-dvh content-start bg-white">
+          <header className="bg-pink px-[clamp(1.1rem,6vw,6rem)] py-[clamp(1.5rem,4vw,3.2rem)]">
+            <h1 tabIndex={-1} data-screen-heading className="text-[clamp(2.2rem,4.4vw,3.6rem)]">
+              How it went
+            </h1>
+            <p className="mt-[.6rem] max-w-[38em] text-[1.15rem]">
+              This is practice feedback from an AI, not a formal assessment.
+            </p>
+          </header>
           <div aria-live="polite">
             {report ? (
               <FeedbackReport report={report} />
             ) : (
-              !notice && <p className="rounded-lg bg-surface p-5">Writing your feedback. This takes a few seconds.</p>
+              !notice && <p className={`${band} text-[1.15rem]`}>Writing your feedback. This takes a few seconds.</p>
             )}
           </div>
-          {notices}
-          <button type="button" onClick={start} className={`${mainButton} self-start`}>
-            Talk with Margaret again
-          </button>
+          {notice && <div className={band}>{notices}</div>}
+          <footer className="flex flex-wrap items-center gap-x-8 gap-y-[1.2rem] px-[clamp(1.1rem,6vw,6rem)] pt-[clamp(1.8rem,3.4vw,3rem)] pb-24">
+            <button type="button" onClick={start} className={primaryButton}>
+              Talk with Margaret again
+            </button>
+          </footer>
         </main>
       ) : (
-        <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-          <div className="grid gap-8 lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-12">
-            <Room className="mx-auto h-44 w-auto rounded-lg sm:h-56 lg:sticky lg:top-12 lg:h-auto lg:w-full" />
-            <div className="flex flex-col gap-6">
-              <div>
-                <h1 tabIndex={-1} data-screen-heading className="text-4xl font-bold">
-                  Meet Margaret
-                </h1>
-                <p className="mt-2 text-xl text-muted">Practise the conversation before the care.</p>
-              </div>
-              <div className="flex flex-col gap-6 rounded-lg bg-surface p-5 leading-relaxed sm:p-7">
-                <Block title="Who she is">
-                  Margaret Ellis is 82 and lives in an aged care home in Victoria. She was a primary school librarian,
-                  and she loves roses, crosswords and a good cup of tea. She has mild memory loss. This morning, she
-                  doesn&apos;t want a shower.
-                </Block>
-                <Block title="What to practise">
-                  You&apos;re on the morning shift, and Margaret is due for a shower. Talk with her about it.
-                  Afterwards you&apos;ll get short feedback on communication, consent and dignity.
-                </Block>
-                <Block title="How to talk">
-                  Hold the big button, or the space bar, while you speak. Let go when you&apos;ve finished. Margaret
-                  answers out loud, and her words appear on screen. End the session whenever you like to get short
-                  feedback.
-                </Block>
-                <Block title="Privacy">
-                  Margaret is an AI character. Please use a made-up name for yourself, and don&apos;t mention real
-                  residents. Your voice is sent to outside AI services to be turned into text and answered. This app
-                  does not save your recordings.
-                </Block>
-                <p className="border-t border-line/50 pt-5">
-                  You can stop at any time. If anything here upsets you, talk to your trainer.
-                </p>
-              </div>
-              <ServerStatus
-                server={server}
-                onRetry={() => {
-                  setServer("checking");
-                  wake();
-                }}
-              />
-              {notices}
-              <button
-                type="button"
-                onClick={start}
-                disabled={server !== "ready"}
-                className={`${mainButton} self-start`}
-              >
-                {server === "ready" ? "Start" : "Getting ready…"}
-              </button>
-            </div>
+        <main className="mx-auto grid min-h-dvh max-w-[1500px] grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-center gap-[clamp(2rem,5vw,5.5rem)] p-[clamp(1.25rem,4vw,4rem)] narrow:grid-cols-1 narrow:content-start narrow:gap-6">
+          <Crossword />
+          <div>
+            <h1 tabIndex={-1} data-screen-heading className="text-[clamp(2.6rem,5vw,4.4rem)]">
+              Meet Margaret
+            </h1>
+            <p className="mt-[1.1rem] max-w-[30em] text-[clamp(1.15rem,1.55vw,1.4rem)]">
+              She&apos;s 82, a retired school librarian, and she has mild memory loss. She&apos;s due for a shower this
+              morning and she doesn&apos;t want one.
+            </p>
+            <p className="mt-[.7rem] max-w-[30em] text-[clamp(1.15rem,1.55vw,1.4rem)]">
+              You&apos;re on the morning shift. Go in and talk with her. Afterwards you&apos;ll get short feedback on how
+              it went.
+            </p>
+            <ServerStatus
+              server={server}
+              onRetry={() => {
+                setServer("checking");
+                wake();
+              }}
+            />
+            <button
+              type="button"
+              onClick={start}
+              disabled={server !== "ready"}
+              className={`${primaryButton} mt-[1.8rem] narrow:mt-[1.3rem] narrow:w-full disabled:cursor-default disabled:bg-transparent disabled:text-ink disabled:shadow-[inset_0_0_0_2px_var(--color-ink)]`}
+            >
+              Go in and say hello
+            </button>
+            {notice && <div className="mt-[1.3rem]">{notices}</div>}
+            <p className="mt-[1.8rem] max-w-[36em] text-[.92rem]">
+              Margaret is an AI character. Use a made-up name and don&apos;t mention real residents. Your voice is sent
+              to outside AI services to be turned into text and answered. This app doesn&apos;t save recordings.
+            </p>
+            <p className="mt-2 max-w-[36em] text-[.92rem]">
+              You can stop at any time. If anything here upsets you, talk to your trainer.
+            </p>
           </div>
         </main>
       )}
@@ -424,27 +422,16 @@ export default function Home() {
   );
 }
 
-const mainButton =
-  "rounded-lg bg-rose px-7 py-4 text-xl sm:px-10 font-bold text-white hover:bg-rose-dark disabled:bg-surface disabled:text-muted";
-const quietButton = "rounded-lg border-2 border-ink px-5 py-2 font-bold";
-const quietLink = "shrink-0 whitespace-nowrap rounded-lg px-1 py-1 text-base sm:px-2 sm:text-lg underline underline-offset-4 hover:text-rose-dark";
+const primaryButton = "rounded-[6px] bg-rose px-[1.5em] py-[.85em] text-[1.2rem] font-bold text-white hover:bg-rose-dark";
+const outlineButton = "rounded-[6px] border-2 border-ink px-[.85em] py-[.4em] font-[650] hover:bg-ink hover:text-white";
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-1 text-xl font-bold">{title}</h2>
-      <p>{children}</p>
-    </section>
-  );
-}
-
-/** Calm, not alarming: a dark border on the surface colour, and at most one action. */
+/** Calm, not alarming: an ink outline on white, and at most one action. */
 function NoticeBox({ notice }: { notice: Notice }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-4 rounded-lg border-2 border-ink bg-surface p-4">
+    <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[6px] border-2 border-ink bg-white p-4">
       <p className="min-w-48 flex-1">{notice.text}</p>
       {notice.retry && (
-        <button type="button" onClick={notice.retry} className={quietButton}>
+        <button type="button" onClick={notice.retry} className={outlineButton}>
           Try again
         </button>
       )}
@@ -455,9 +442,13 @@ function NoticeBox({ notice }: { notice: Notice }) {
 function ServerStatus({ server, onRetry }: { server: Server; onRetry: () => void }) {
   if (server === "ready") return null;
   if (server === "offline")
-    return <NoticeBox notice={{ text: "We can't reach the server right now.", retry: onRetry }} />;
+    return (
+      <div className="mt-[1.8rem]">
+        <NoticeBox notice={{ text: "We can't reach the server right now.", retry: onRetry }} />
+      </div>
+    );
   return (
-    <p aria-live="polite" className="text-muted">
+    <p aria-live="polite" className="mt-[1.8rem] text-[1.1rem] font-semibold">
       {server === "waking" ? "Getting ready. On a first visit this can take up to a minute." : "Connecting…"}
     </p>
   );

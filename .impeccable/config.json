@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-12-25T12:43:06.520Z",
+        "reason": "Design reference supplied by the user: Arial is used only for plain, unslashed 000 (see .tz comment); the app copies this choice"
+      },
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "docs/design/meet-margaret-design.html"
+        ],
+        "createdAt": "2026-12-25T12:43:06.530Z",
+        "reason": "User-supplied visual reference the user asked to match exactly; tight leading is on large display text and the feedback quote, not body copy"
+      }
+    ]
+  }
+}

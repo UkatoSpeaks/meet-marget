@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { Atkinson_Hyperlegible } from "next/font/google";
+import { Atkinson_Hyperlegible_Next } from "next/font/google";
 import "./globals.css";
 
-// Designed for low-vision readers; self-hosted by next/font at build time.
-const atkinson = Atkinson_Hyperlegible({
-  variable: "--font-atkinson",
-  subsets: ["latin"],
-  weight: ["400", "700"],
-});
+// Designed for low-vision readers; variable weight, self-hosted by next/font at build time.
+const atkinson = Atkinson_Hyperlegible_Next({ variable: "--font-atkinson", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Meet Margaret",
@@ -16,8 +12,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-AU" className={`${atkinson.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col font-sans">{children}</body>
+    <html lang="en-AU" className={atkinson.variable}>
+      <body className="font-sans">{children}</body>
     </html>
   );
 }

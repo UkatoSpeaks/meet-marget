@@ -42,7 +42,7 @@ export function DebugPanel({ last, state, cost, credits }: Props) {
       ]
     : [];
   return (
-    <details className="mx-auto w-full max-w-5xl px-4 pb-4 font-mono text-sm text-muted">
+    <details className="bg-white px-4 py-3 font-mono text-sm">
       <summary className="cursor-pointer">Debug</summary>
       <h2 className="mt-2 mb-2 font-semibold">Last turn</h2>
       {last ? (

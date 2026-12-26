@@ -41,3 +41,14 @@ export async function playReply(el: HTMLAudioElement, url: string): Promise<"str
     return "full";
   }
 }
+
+/**
+ * Taps the already-open mic stream so the name squares can show the student's level while they talk.
+ * Not connected to the speakers, and recording does not go through it.
+ */
+export function micAnalyser(ctx: AudioContext, stream: MediaStream): AnalyserNode {
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  return analyser;
+}

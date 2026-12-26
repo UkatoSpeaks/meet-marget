@@ -83,7 +83,7 @@ meet-margaret/
 5. `state_rules.py` updates trust and agitation from the labels.
 6. Margaret's LLM call gets her profile, state, known facts and transcript, plus a per-turn note from code (turn number, and whether a memory slip is allowed), and returns her reply.
 7. Start Deepgram text-to-speech in the background and give it a random `audio_id`.
-8. Return the transcript text, reply, `audio_id`, new state, timings and cost. The browser shows the reply text at once, then plays `GET /api/audio/{audio_id}` as it streams.
+8. Return the transcript text, reply, `audio_id`, new state, timings and cost. The browser plays `GET /api/audio/{audio_id}` as it streams and writes her words out as she speaks them (see Frontend).
 
 Key rules:
 
@@ -219,6 +219,7 @@ One page, three states: **start**, **conversation**, **feedback**.
 - Start: who Margaret is, how to use the button, a note that everything is fictional and that recordings are sent to outside AI services, and the Start button.
 - Conversation: simple illustration of Margaret, hold-to-talk button, live transcript, End session button. Show clear listening, thinking and speaking states.
 - Feedback: the report and Try again.
+- Her words appear as she speaks them, word by word, in time with her voice (`SpokenLine.tsx`, opening line included). The words follow `audio.currentTime` through `requestAnimationFrame`, so they stop if the audio stalls or pauses. Each word's start time (`lib/wordTiming.ts`) is weighted by its length, plus about 0.25 s after a comma and 0.5 s after `. ? ! …`, scaled to `audio.duration` once that is a real number, and estimated at about 13 characters a second until then. Nothing of a new line shows until its audio really starts; her previous line stays up while she is thinking. The whole line is laid out from the start with unspoken words invisible, so it never re-wraps. Shown words never disappear. When the audio ends or can't play, the full line shows at once. No fades or slides. Screen readers get the full line once, not word by word. "So far" is unchanged.
 - Do not show trust or agitation to the student during the session. A debug panel, behind `?debug=1`, shows labels, trust, agitation, facts, words per minute, delay per step (including the turn check), session cost by service and credit left (including release to text, release to first audio and total) and cost.
 - Hold-to-talk must work with mouse, touch and keyboard (space bar). Large text, good contrast, visible focus.
 - Handle a denied microphone, a waking server and a failed turn with a plain message and a retry. A failed turn must not lose the session.

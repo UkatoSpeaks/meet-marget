@@ -4,11 +4,12 @@ import { useEffect, useRef } from "react";
 
 export type Phase = "idle" | "listening" | "thinking" | "speaking";
 
-const LABEL: Record<Phase, string> = {
-  idle: "Hold to talk",
-  listening: "Listening… let go to send",
-  thinking: "Margaret is thinking…",
-  speaking: "Margaret is speaking…",
+/** Words for each phase: the status under her name, the key's label and its hint. */
+export const COPY: Record<Phase, [string, string, string]> = {
+  idle: ["Your turn", "Hold to talk", "or hold the space bar"],
+  listening: ["Listening to you", "Let go to send", ""],
+  thinking: ["Margaret is thinking", "One moment", ""],
+  speaking: ["Margaret is speaking", "Wait for her to finish", ""],
 };
 
 type Props = { phase: Phase; onPress: () => void; onRelease: () => void };
@@ -77,18 +78,17 @@ export function TalkButton({ phase, onPress, onRelease }: Props) {
       onPointerCancel={release}
       onLostPointerCapture={release}
       onContextMenu={(e) => e.preventDefault()}
-      className={`talk-button flex h-36 w-36 shrink-0 flex-col items-center justify-center gap-1 rounded-full px-4 text-center text-lg leading-snug font-bold sm:h-44 sm:w-44 sm:text-xl ${
-        phase === "listening"
-          ? "listening-ring bg-rose-deep text-white"
-          : phase === "thinking"
-            ? "border-4 border-dashed border-dash bg-surface text-ink"
-            : phase === "speaking"
-              ? "bg-moss text-white"
-              : "bg-rose text-white hover:bg-rose-dark"
+      style={{ WebkitTouchCallout: "none" }} // long-press must hold the key, not open a menu
+      className={`mb-[7px] min-h-[5.4rem] w-full max-w-[46rem] touch-none rounded-[10px] text-[1.45rem] font-bold transition-[transform,box-shadow] duration-[80ms] select-none ${
+        phase === "idle"
+          ? "bg-rose text-white shadow-[0_7px_0_var(--color-rose-dark)]"
+          : phase === "listening"
+            ? "translate-y-[7px] bg-rose-dark text-white"
+            : "translate-y-[7px] cursor-default bg-transparent text-ink shadow-[inset_0_0_0_2px_var(--color-ink)]"
       }`}
     >
-      <span aria-live="polite">{LABEL[phase]}</span>
-      {phase === "idle" && <span className="hidden text-base font-normal sm:block">or hold the space bar</span>}
+      {COPY[phase][1]}
+      {COPY[phase][2] && <small className="block text-[.95rem] font-medium pointer-coarse:hidden">{COPY[phase][2]}</small>}
     </button>
   );
 }
