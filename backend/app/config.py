@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     deepgram_usd_used: float = Field(0.0, ge=0)
     # Our own counts, kept across restarts. Git-ignored. Render's free disk is wiped on deploy and spin-down.
     credit_counts_file: Path = BACKEND_DIR / "credit_counts.json"
+    max_turns_per_day: int = Field(200, ge=0)  # whole app; 60 an hour per IP is fixed in usage.py
     allowed_origins: str = "http://localhost:3000"
 
     @property

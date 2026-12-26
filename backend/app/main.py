@@ -2,12 +2,12 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import audio_store, cost, credits, feedback, pipeline
+from app import audio_store, cost, credits, feedback, pipeline, usage
 from app.config import get_settings
 from app.models import MAX_TURNS, Session, TurnResult
 from app.providers import http
@@ -17,6 +17,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("meet-margaret")
 
 MAX_AUDIO_BYTES = 2 * 1024 * 1024  # 30 s of Opus or AAC is ~0.5 MB
+limiter = usage.Limiter(per_day=get_settings().max_turns_per_day)
 
 
 @asynccontextmanager
@@ -45,13 +46,17 @@ async def health() -> dict[str, str]:
 
 
 @app.post("/api/turn", response_model=TurnResult)
-async def turn(audio: UploadFile = File(...), session: str = Form(...)) -> TurnResult:
+async def turn(request: Request, audio: UploadFile = File(...), session: str = Form(...)) -> TurnResult:
     try:
         state = Session.model_validate_json(session)
     except ValidationError:
         raise HTTPException(422, "Invalid session") from None
     if sum(l.role == "student" for l in state.transcript) >= MAX_TURNS:
         raise HTTPException(409, "turn_limit")
+    # Checked before any paid call, and counted whether or not the turn then succeeds.
+    if not limiter.allow(usage.client_ip(request)):
+        log.warning("turn refused: usage limit")  # no IP in the log
+        raise HTTPException(429, "usage_limit")
 
     data = await audio.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:

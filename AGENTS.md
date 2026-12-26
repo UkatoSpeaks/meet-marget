@@ -19,7 +19,7 @@ If a change does not help one of these six, do not build it without asking.
 
 ## Out of scope
 
-Login, database, admin pages, RAG, LangChain or LangGraph, avatar video, open-mic streaming, LiveKit, Pipecat, more residents, other languages. These may be mentioned in the note as next steps.
+Login, database, admin pages, RAG, LangChain or LangGraph, avatar video (the animated illustration in `Avatar.tsx` is not video), open-mic streaming, LiveKit, Pipecat, more residents, other languages. These may be mentioned in the note as next steps.
 
 ## Stack
 
@@ -64,14 +64,20 @@ meet-margaret/
       feedback.py        # final report
       cost.py            # price table and per-session estimate
       credits.py         # Deepgram and Cartesia credit checks and warnings
+      usage.py           # turn limits: per IP per hour, per day for the whole app
       providers/         # deepgram.py, cartesia.py, tts.py (picks Margaret's voice provider), llm.py (Gemini, Groq fallback), http.py
       prompts/           # prompts as .md files
     tests/
       scenarios/         # scripted students as JSON
+  docs/
+    design/              # meet-margaret-design.html: the visual reference (not loaded by the app)
+    screenshot.png       # for the README
   frontend/
-    app/
-    components/
-    lib/
+    app/                 # page.tsx (all screens), layout.tsx, globals.css (theme tokens), icon.svg
+    components/          # LetterSquares, Crossword, TalkButton, SpokenLine, Avatar, Transcript,
+                         # TrainerMessage, FeedbackReport, DebugPanel
+    lib/                 # api.ts, recorder.ts, audio.ts, wordTiming.ts, mouth.ts
+    public/              # margaret/ (avatar layers), margaret-opening.mp3, trainer-*.mp3
 ```
 
 ## How one turn works
@@ -102,6 +108,8 @@ Key rules:
 Margaret's opening line, "Oh, hello dear. Are you the new one?", is a fixed audio file (`frontend/public/margaret-opening.mp3`, recorded with Suzanne), so starting a session costs nothing. The frontend plays it on Start and puts it first in the transcript. Regenerate it with `uv run python -m scripts.voice_samples opening` whenever her Cartesia voice or speed changes.
 
 Limits: 30 seconds per recording, 25 turns per session. Reject larger uploads.
+
+Usage limits (`usage.py`), so a public link can't drain the free credits: 60 turns an hour per IP, and `MAX_TURNS_PER_DAY` (default 200) a day for the whole app, resetting at midnight in Melbourne. Checked at the start of `POST /api/turn`, before any paid call; a refused turn is not counted. A refusal is a 429 with detail `usage_limit`, and the browser shows "Limit reached. Please try again later." (a provider's own 429 keeps its own message). The client IP is the first `X-Forwarded-For` entry, else the socket address: Render's docs don't say whether its proxy overwrites a client-sent header, so the per-IP limit may be avoidable until a deployed header echo confirms it, and the daily cap is the real safeguard. Counts live in memory for one server process and reset on restart. Never log IPs.
 
 ## Margaret
 
@@ -191,7 +199,7 @@ How it is built (Phase 4):
 - `possible`: a pause panel replaces the talk button, with Continue and Stop. Stop goes to the stopped screen with a short supportive message.
 - `clear`: the stopped screen, with "Back to start".
 - The three fixed messages live in `distress.py` and are pre-recorded in `TRAINER_VOICE` as `frontend/public/trainer-*.mp3` (`uv run python -m scripts.voice_samples trainer`), so they play at once and work when text-to-speech is down. Re-record them whenever the text or `TRAINER_VOICE` changes.
-- The trainer messages use a cool slate-blue panel labelled "Not Margaret", unlike Margaret's warm stone and amber.
+- The trainer messages take over the whole screen in blue (`#17336B`) with white text, and start "This isn't Margaret.", unlike Margaret's pink and rose. `TrainerMessage.tsx` shows the backend's fixed text, so it matches the recorded audio: its first sentence (two for the pause) is the heading. The large `tel:000` link appears only on the danger version.
 
 ## Feedback report
 
@@ -214,17 +222,20 @@ How it is built (Phase 5):
 
 ## Frontend
 
-One page, three states: **start**, **conversation**, **feedback**.
+One page: **start**, **conversation**, **feedback**, plus the blue pause and stopped screens. The look follows `docs/design/meet-margaret-design.html` exactly (layout, colours, sizes, wording, states); change the design file first, then the app. Margaret loves crosswords, so her name is a row of crossword squares that doubles as the voice indicator. Flat colour, plain type, no gradients, glass effects or emoji.
 
-- Start: who Margaret is, how to use the button, a note that everything is fictional and that recordings are sent to outside AI services, and the Start button.
-- Conversation: simple illustration of Margaret, hold-to-talk button, live transcript, End session button. Show clear listening, thinking and speaking states.
-- Feedback: the report and Try again.
+- Colours are Tailwind theme tokens in `globals.css`: pink `#F7CDD4` (page), ink `#1B1720` (text, square outlines), rose `#B3143F` (Margaret, main action), rose-dark `#860D2E` (pressed, listening), rose-mid `#F08DA3` (voice level), blue `#17336B` (not Margaret only), and white. Font: Atkinson Hyperlegible Next, 18px base. The design's one breakpoint is 820px (`narrow:` variant). Sizes in the design are in rem at 18px; Tailwind's rem steps scale with it, so use exact px where the design gives px (borders, 6px corners).
+- Start: the crossword (`Crossword.tsx`: MARGARET in rose crossing COMMUNICATION, CONSENT and DIGNITY), "Meet Margaret", who she is, "Go in and say hello", the privacy note and "You can stop at any time".
+- Conversation: on the left, MARGARET in squares (`LetterSquares.tsx`), a status line, her latest line in large type (`SpokenLine.tsx`), the illustrated Margaret (`Avatar.tsx`) and the hold-to-talk key (`TalkButton.tsx`). On the right, a white "So far" panel with earlier lines only and an End session button that always works, also while she thinks or speaks. On a phone "So far" goes on top and Margaret sits above the key. The layout is fixed to the screen height, so the key never scrolls away.
+- The four states each have their own words, key style and squares: ready ("Your turn", rose key "Hold to talk"), listening ("Listening to you", the squares fill from the real microphone level through an `AnalyserNode` on the already-open stream), thinking ("Margaret is thinking", letters written in one by one), speaking ("Margaret is speaking", rose squares with one ink square moving along). With reduced motion the squares stay still.
+- `Avatar.tsx`: Margaret drawn from three image layers in `public/margaret/` (body, head, closed eyelids) with an SVG mouth on top. One `requestAnimationFrame` loop writes straight to the SVG, so React does not re-render every frame. Her lips follow `lib/mouth.ts`, which gives a rough mouth shape per letter on the same word timing as `SpokenLine`, so lips and words move together without reading the audio signal; her mouth closes in the pauses between words. Her expression comes from trust and agitation (polite but unsure before the first turn, smiling at trust 55 or more, frowning with lowered lids at trust below 25 or agitation above 60), but the numbers are never shown. She blinks every few seconds, leans in while listening and tips her head while thinking. With reduced motion the sway, breathing and blinking stop; the lips still move. The SVG is `aria-hidden`: her words and status are already on the page.
+- Feedback: a pink header "How it went" with the AI disclaimer, then one band per section with the word in crossword squares, the rating in words, "What worked" (left out when empty) with the quote in rose, and "Next time". Every rating looks the same: no colours for ratings, no scores.
 - Her words appear as she speaks them, word by word, in time with her voice (`SpokenLine.tsx`, opening line included). The words follow `audio.currentTime` through `requestAnimationFrame`, so they stop if the audio stalls or pauses. Each word's start time (`lib/wordTiming.ts`) is weighted by its length, plus about 0.25 s after a comma and 0.5 s after `. ? ! …`, scaled to `audio.duration` once that is a real number, and estimated at about 13 characters a second until then. Nothing of a new line shows until its audio really starts; her previous line stays up while she is thinking. The whole line is laid out from the start with unspoken words invisible, so it never re-wraps. Shown words never disappear. When the audio ends or can't play, the full line shows at once. No fades or slides. Screen readers get the full line once, not word by word. "So far" is unchanged.
 - Do not show trust or agitation to the student during the session. A debug panel, behind `?debug=1`, shows labels, trust, agitation, facts, words per minute, delay per step (including the turn check), session cost by service and credit left (including release to text, release to first audio and total) and cost.
 - Hold-to-talk must work with mouse, touch and keyboard (space bar). Large text, good contrast, visible focus.
 - Handle a denied microphone, a waking server and a failed turn with a plain message and a retry. A failed turn must not lose the session.
 - Unlock audio playback on the Start click. Support the recording formats of Chrome and Safari.
-- The look should be calm and warm. No gradients, glass effects or emoji.
+- When a screen changes, keyboard focus moves to its heading so screen readers announce it.
 
 ## Reliability
 
@@ -266,7 +277,7 @@ How it is built:
 
 ## Tests
 
-- Unit tests for `state_rules.py` and `distress.py`. These use no network.
+- Unit tests for `state_rules.py`, `distress.py` and `usage.py`. These use no network.
 - About 15 scripted students in `tests/scenarios/`: patient, rushed, forceful, dishonest, accepts refusal, very short session, off topic, tries to break character, annoyed but not distressed, possibly distressed, clearly distressed.
 - Scenario tests call the real LLMs, so mark them `live` and leave them out of the default run. Free limits are small.
 - Check behaviour, such as "trust ends lower than it started", not exact wording.
@@ -298,6 +309,7 @@ CARTESIA_CREDITS_USED=
 DEEPGRAM_USD_USED=
 CREDIT_COUNTS_FILE=
 ALLOWED_ORIGINS=
+MAX_TURNS_PER_DAY=
 ```
 
 The frontend only needs `NEXT_PUBLIC_API_URL`.

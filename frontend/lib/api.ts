@@ -127,8 +127,12 @@ export async function sendTurn(audio: Blob, session: Session): Promise<TurnResul
     throw new TurnError("Can't reach the server. It may be waking up. Wait a moment and try again.");
   }
   if (r.ok) return r.json();
-  if (r.status === 429)
+  if (r.status === 429) {
+    // Our own turn limits (per hour per IP, per day for the app) vs a provider's rate limit.
+    const detail = await r.json().then((b) => b?.detail).catch(() => null);
+    if (detail === "usage_limit") throw new TurnError("Limit reached. Please try again later.", false);
     throw new TurnError("The AI service's free usage limit has been reached. Wait a minute, then try again.");
+  }
   if (r.status === 409)
     throw new TurnError("This session has reached its 25-turn limit. End the session to start again.", false);
   if (r.status === 413) throw new TurnError("That recording was too long. Keep each turn under 30 seconds.", false);
